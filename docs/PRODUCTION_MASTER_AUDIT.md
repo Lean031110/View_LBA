@@ -2123,3 +2123,41 @@ a nivel de cuenta (solo a repos).
 
 
 
+
+---
+
+## 20. GPG autofirma verificada por GitHub — commit 2026-10-18
+
+Tras la iteración de corrección del informe, se aplicaron los cambios
+necesarios para que GitHub marque los commits como `Verified`:
+
+1. **GPG key regenerada con email verificado del usuario**
+   - Key ID: `FA565D21616E812F`
+   - Fingerprint: `CEBAC9B8304427EB3FE2D198FA565D21616E812F`
+   - Identity: `ViewLBA Audit <leandroantoniobuenoalmaguer@gmail.com>`
+   - Email en UID: `leandroantoniobuenoalmaguer@gmail.com` (verificado
+     en la cuenta GitHub del usuario)
+   - Algoritmo: RSA 2048 (signing only)
+   - Expira: 2028-10-17
+
+2. **Public key subida a GitHub**
+   - Verificado vía API autenticada:
+     `GET /users/Lean031110/gpg_keys` → 1 key pública
+     - Key ID: FA565D21616E812F
+     - Email: leandroantoniobuenoalmaguer@gmail.com
+     - Verified: True
+
+3. **Git config local actualizado**
+   - `user.email = leandroantoniobuenoalmaguer@gmail.com`
+   - `user.signingkey = FA565D21616E812F`
+   - `commit.gpgsign = true`
+
+4. **Commits previos (f5f237c, 01cb25d, 832b11b)** siguen marcados
+   como `verification.verified = false`, `verification.reason = "no_user"`
+   en GitHub porque fueron firmados con la key antigua (E4C65FBDBE8223D3)
+   con identidad `audit@viewlba.local` (no era correo verificado de la
+   cuenta). Esos commits no se reescriben (no forzar push, no rebase).
+
+5. **Commit a partir de ahora** debe mostrar `verification.verified = true`
+   vía API de GitHub. Este commit (el que añade §20) es el primero
+   firmado con la key correcta — verificar su estado tras push.
