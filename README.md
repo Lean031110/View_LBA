@@ -9,11 +9,14 @@
 Pantalla TV · Panel de administración · Servidor de streaming RTMP integrado · 100 % LAN
 
 [![CI](https://github.com/Lean031110/View_LBA/actions/workflows/ci.yml/badge.svg)](https://github.com/Lean031110/View_LBA/actions/workflows/ci.yml)
-[![Instaladores](https://github.com/Lean031110/View_LBA/actions/workflows/installer-flow.yml/badge.svg)](https://github.com/Lean031110/View_LBA/actions/workflows/installer-flow.yml)
+[![Build Windows Installer](https://github.com/Lean031110/View_LBA/actions/workflows/build-windows-installer.yml/badge.svg)](https://github.com/Lean031110/View_LBA/actions/workflows/build-windows-installer.yml)
+[![Build Windows Native Binaries](https://github.com/Lean031110/View_LBA/actions/workflows/build-windows-native.yml/badge.svg)](https://github.com/Lean031110/View_LBA/actions/workflows/build-windows-native.yml)
+[![Installer Flow CI](https://github.com/Lean031110/View_LBA/actions/workflows/installer-flow.yml/badge.svg)](https://github.com/Lean031110/View_LBA/actions/workflows/installer-flow.yml)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-amber.svg)](LICENSE)
 [![Bun](https://img.shields.io/badge/runtime-Bun-f472b6)](https://bun.sh)
 [![Next.js](https://img.shields.io/badge/framework-Next.js%2016-black)](https://nextjs.org)
 [![Sin Internet](https://img.shields.io/badge/red-100%25%20LAN-22c55e)](#%EF%B8%8F-arquitectura)
+[![GPG signed](https://img.shields.io/badge/commits-GPG%20signed-4FC1FF)](https://github.com/Lean031110/View_LBA/commits/main)
 
 </div>
 
@@ -292,7 +295,7 @@ reconectar — sin tocar nada.
 │   └── package/                #   payload: runtime Bun + node_modules + engines
 ├── android-license-generator/  # App privada del admin (emisión de licencias, APK firmado)
 ├── prisma/                     # schema.prisma + seed
-├── tests/                      # 47 suites: unit + installer + themes + licencias
+├── tests/                      # 58 suites: unit + installer + themes + licencias
 ├── e2e/                        # E2E Playwright (9 specs · 52 tests)
 ├── scripts/                    # install · init-production · backup/restore · build/start ·
 │                               # supervisores · capturas · gates (check-version, check-docs)
@@ -349,6 +352,42 @@ CI en GitHub Actions — **todo lo anterior en cada push/PR a `main`**:
 ## 📄 Licencia
 
 Distribuido bajo la licencia [MIT](LICENSE) · © 2026 Lean031110
+
+---
+
+## 📋 Estado de producción y auditoría
+
+La rama `feature/production-master-audit` contiene el trabajo de
+auditoría y cierre de la **Fase 2 — Windows nativo (MSI + service host
+Rust + tray binario)**. Detalles completos en
+[docs/PRODUCTION_MASTER_AUDIT.md](docs/PRODUCTION_MASTER_AUDIT.md):
+
+- ✅ **MSI canónico** construido con WiX v4 + Setup.exe bootstrapper NSIS
+- ✅ **Service host Rust** (viewlba-service.exe) corriendo como LocalService
+- ✅ **Tray binario Rust** (viewlba-tray.exe) — bandeja nativa sin PowerShell
+- ✅ **Manifiesto estricto** — hash failures FATAL, closed exclusion list
+- ✅ **4 superficies de uninstall** verificadas (ARP + Program Files + procesos + ProgramData)
+- ✅ **[O] SYNTHETIC upgrade** con preservación por hash de config/db/media/backups
+- ✅ **[S] PARTIAL offline** (TCP 80/443 only, no DNS/ICMP) con cleanup reforzado
+- ✅ **GPG-signed commits** con key `FA565D21616E812F` (email verificado GitHub)
+
+### Limitaciones declaradas (NO bloquean)
+
+1. Upgrade from PUBLISHED version (P1-9) — bloqueado hasta release MSI real
+2. Authenticode signing (P2-18) — pendiente certificado
+3. PowerShell in installer (P0-6) — NO alterar permiso WA sin reproducir fallo
+4. license-api-adversarial sin step dedicado — hueco menor de cobertura
+5. Installer Flow CI Windows job = STUB declarado (no prueba Windows real)
+6. Prueba offline = PARTIAL TCP 80/443 only (no DNS/ICMP) — declarada
+
+### Workflows obligatorios en HEAD actual
+
+| Workflow | Qué verifica | Estado |
+|---|---|---|
+| CI (`ci.yml`) | lint · tipos · 894 tests estáticos (~934 runtime) · build | ✅ |
+| Build Windows Installer | MSI + Setup.exe + 21/21 smoke + 12/12 Setup.exe test | ✅ |
+| Build Windows Native Binaries | Rust compilation (service + tray + init) | ✅ |
+| Installer Flow CI | Linux flujo completo + Windows stub | ✅ |
 
 ---
 
