@@ -2,6 +2,10 @@ import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Fijar la raíz de tracing al repo: sin esto Next puede inferir una raíz
+  // superior y el standalone acaba siendo una copia del proyecto entero
+  // (incluye db/, upload/, .env y .git dentro del artefacto reemplazable).
+  outputFileTracingRoot: process.cwd(),
   // FASE 21 (misión): StrictMode ACTIVADO — todos los efectos del display
   // son idempotentes con cleanup completo (sockets, players, timers,
   // listeners, wake lock), verificado en dev con doble montaje.

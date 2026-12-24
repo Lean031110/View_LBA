@@ -7,6 +7,7 @@ import { validateData, screenCreate } from "@/lib/validators"
 import { broadcast, broadcastToPairingRoom } from "@/lib/realtime"
 import type { ScreenStatus } from "@/lib/types"
 import { requireLicenseFeatureIf } from "@/lib/licensing/guard"
+import { TRIAL_MAX_SCREENS } from "@/lib/licensing/features"
 
 const SPEC = {
   code: "s",
@@ -78,12 +79,9 @@ export async function POST(req: NextRequest) {
   if (isNextResponse(auth)) return auth
   const body = await readBody(req)
 
-  // LICENSING: multi-pantalla es premium. En trial se permite la PRIMERA
-  // pantalla (prueba real del producto); a partir de la segunda se exige
-  // licencia comercial. La UI oculta "Nueva pantalla" cuando está bloqueado.
-  const screenCount = await db.screen.count()
-  const denied = await requireLicenseFeatureIf(screenCount >= 1, "screens.multiDisplay")
-  if (denied) return denied
+  // LICENSING: multi-pantalla es premium. El trial permite hasta
+  // TRIAL_MAX_SCREENS pantallas; el límite se aplica DESPUÉS de validar el
+  // payload (un código inválido siempre responde 400, no 403).
 
   // ---------- FASE 32: flujo de vinculación por código temporal ----------
   // La TV no emparejada muestra un código de 6 dígitos y espera en el room
@@ -126,6 +124,10 @@ export async function POST(req: NextRequest) {
 
   const exists = await db.screen.findUnique({ where: { code } })
   if (exists) return NextResponse.json({ error: "Ya existe una pantalla con ese código" }, { status: 409 })
+
+  const screenCount = await db.screen.count()
+  const denied = await requireLicenseFeatureIf(screenCount >= TRIAL_MAX_SCREENS, "screens.multiDisplay")
+  if (denied) return denied
 
   const item = await db.screen.create({
     data: { ...(data as { name: string; location?: string; notes?: string; active?: boolean }), code, name },

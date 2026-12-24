@@ -68,7 +68,12 @@ export default function ScreensSection({
   const load = () => getJSON<{ items: ScreenRow[] }>("/api/admin/screens").then((d) => setItems(d.items)).catch(() => setItems([]))
   useEffect(() => {
     load()
-     
+    getJSON<{ items: Opt[] }>("/api/admin/channels").then((d) => setChannels(d.items)).catch(() => {})
+    getJSON<{ items: Opt[] }>("/api/admin/screen-groups").then((d) => setGroups(d.items)).catch(() => {})
+    getJSON<{ themes: Opt[] }>("/api/admin/themes").then((d) => setThemes(d.themes)).catch(() => {})
+    getJSON<{ items: Opt[] }>("/api/admin/layouts").then((d) => setLayouts(d.items)).catch(() => {})
+    getJSON<{ items: Opt[] }>("/api/admin/playlists").then((d) => setPlaylists(d.items)).catch(() => {})
+    getJSON<{ items: Opt[] }>("/api/admin/stream-sources").then((d) => setSources(d.items)).catch(() => {})
   }, [])
 
   const liveByCode = new Map(screensStatus.map((s) => [s.screenCode, s]))

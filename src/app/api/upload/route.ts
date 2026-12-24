@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createHash, randomBytes } from "crypto"
-import { mkdir, writeFile } from "fs/promises"
+import { mkdir, stat, writeFile } from "fs/promises"
 import path from "path"
 import { requireAuth, isNextResponse } from "@/lib/auth"
 import { db } from "@/lib/db"
@@ -74,6 +74,14 @@ export async function POST(req: NextRequest) {
     const sha256 = createHash("sha256").update(buf).digest("hex")
     const existing = await db.mediaAsset.findUnique({ where: { sha256 } })
     if (existing && existing.status === "ready") {
+      // Un restore de DB sin medios (o una limpieza manual) deja filas cuyo
+      // archivo ya no existe: se re-escribe el mismo storageKey para no
+      // devolver URLs 404 ni romper playlists que referencian el asset.
+      const onDisk = await stat(path.join(mediaDir, existing.storageKey)).then((s) => s.isFile()).catch(() => false)
+      if (!onDisk) {
+        await mkdir(path.dirname(path.join(mediaDir, existing.storageKey)), { recursive: true })
+        await writeFile(path.join(mediaDir, existing.storageKey), buf)
+      }
       return NextResponse.json({
         ok: true,
         url: `/api/files/${existing.storageKey}`,

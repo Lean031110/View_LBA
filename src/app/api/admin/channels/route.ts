@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { logAction } from "@/lib/crud"
 import { validateData } from "@/lib/validators"
 import { channelCreate } from "@/lib/signage/validate"
+import { themeRefError } from "@/lib/signage/refs"
 import { readJson, notifyChannelChanged } from "@/lib/signage/api"
 
 /**
@@ -37,6 +38,9 @@ export async function POST(req: NextRequest) {
   const body = await readJson(req)
   const v = validateData(channelCreate, body)
   if (!v.ok) return NextResponse.json({ error: v.error, field: v.field }, { status: 400 })
+
+  const themeErr = await themeRefError(v.data.themeId)
+  if (themeErr) return NextResponse.json({ error: themeErr, field: "themeId" }, { status: 400 })
 
   const exists = await db.channel.findUnique({ where: { slug: v.data.slug } })
   if (exists) return NextResponse.json({ error: "Ya existe un canal con ese slug" }, { status: 409 })

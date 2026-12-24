@@ -107,7 +107,7 @@ segundos**. Todo por la red local: el sistema funciona **sin depender de Interne
   agua, planes **Mensual 30 días / USD 10** y **Anual 365 días / USD 100**, activación sin Internet:
   el cliente copia un código de solicitud, lo manda por WhatsApp y pega el token de licencia que
   recibe. Firma digital Ed25519 por instalación (equipo + disco, ocultos al cliente), funciones
-  premium (multi-pantalla, logotipo, usuarios…) desbloqueadas solo con licencia válida.
+  premium (multi-pantalla sin límite, logotipo, usuarios…) desbloqueadas solo con licencia válida; el trial permite 3 pantallas.
   Emisión con la app Android privada del administrador. Ver
   [docs/LICENSE-SYSTEM.md](docs/LICENSE-SYSTEM.md) y la [wiki](docs/wiki/).
 - 🎨 **Temas de pantalla TV** (v3.1) — gestor de temas en Administración con importación de

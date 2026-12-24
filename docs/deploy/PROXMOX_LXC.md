@@ -104,6 +104,22 @@ bash /root/install-in-ct.sh --from-checkout /root/viewlba
 - Espera `/api/health` real (90 s) y muestra URL/IP/estado.
 - Es **idempotente**: repetirlo no duplica usuarios ni rota claves.
 
+### Rutas persistentes y arranque (`scripts/start.ts`)
+
+El servidor de producción se lanza con `bun scripts/start.ts`, que antes de
+arrancar `.next/standalone/server.js` fija:
+
+- `HOSTNAME=0.0.0.0` (salvo `VIEWLBA_HOST`) para que las TVs de la LAN
+  alcancen el panel; sin esto Next escucha solo en el hostname del contenedor.
+- Rutas **absolutas** por defecto si el entorno no las define:
+  `DATABASE_URL=file:<APP_DIR>/db/dev.db`, `MEDIA_DIR=<APP_DIR>/upload`,
+  `BACKUP_DIR=<APP_DIR>/backups`, `LOG_DIR=<APP_DIR>/logs`. En el LXC
+  `/etc/viewlba.env` sobrescribe con `/var/lib/viewlba/...`.
+
+El artefacto (`bun run build`) ya **no** incluye `db/`, `upload/`, `backups/`,
+`logs/`, `tmp/`, `.git` ni `.env`: los datos viven siempre fuera de la carpeta
+reemplazable, así que actualizar el código no borra contenido.
+
 ### Artefacto con checksum (recomendado para producción)
 
 ```bash

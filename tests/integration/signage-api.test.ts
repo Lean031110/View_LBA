@@ -9,6 +9,8 @@
  *   · el bundle NO contiene secretos (streamKey / tokenHash)
  *   · dos pantallas con temas distintos producen configuraciones distintas
  *   · el ETag/version es estable para el mismo estado
+ *   · un tema inexistente se rechaza (400) y la respuesta PUT no filtra tokenHash
+ *   · el token de pairing identifica a UNA pantalla y ETag devuelve 304
  */
 import { describe, it, expect, beforeAll } from "bun:test"
 
@@ -139,6 +141,42 @@ describe.skipIf(!SERVER_UP)("publicación por pantalla (integración)", () => {
     expect(t1).not.toBe(t2)
     await api("PUT", `/api/admin/screens/${s1.id}`, { themeId: before1 }, cookie)
     await api("PUT", `/api/admin/screens/${s2.id}`, { themeId: before2 }, cookie)
+  })
+
+  it("rechaza un tema inexistente y no filtra tokenHash en la respuesta", async () => {
+    if (!cookie || screens.length === 0) return
+    const screen = screens[0]
+    const bad = await api("PUT", `/api/admin/screens/${screen.id}`, { themeId: "no-existe-xyz" }, cookie)
+    expect(bad.status).toBe(400)
+    expect((bad.data as { field?: string }).field).toBe("themeId")
+
+    const ok = await api("PUT", `/api/admin/screens/${screen.id}`, { volume: 70 }, cookie)
+    expect(ok.status).toBe(200)
+    expect(JSON.stringify(ok.data)).not.toContain("tokenHash")
+    await api("PUT", `/api/admin/screens/${screen.id}`, { volume: 80 }, cookie)
+  })
+
+  it("el token de pairing identifica a UNA pantalla y respeta ETag", async () => {
+    if (!cookie || screens.length === 0) return
+    const screen = screens[0]
+    const tok = await api("POST", `/api/admin/screens/${screen.id}/token`, undefined, cookie)
+    if (tok.status !== 200) return // pairing legacy deshabilitado en este entorno
+    const token = (tok.data as { token: string }).token
+    const get = (etag?: string) =>
+      fetch(`${APP_URL}/api/screen/config`, {
+        headers: { "x-screen-token": token, "x-screen-code": screen.code, ...(etag ? { "If-None-Match": etag } : {}) },
+      })
+    const a = await get()
+    expect(a.status).toBe(200)
+    const body = (await a.json()) as { screen: { id: string } }
+    expect(body.screen.id).toBe(screen.id)
+    const etag = a.headers.get("etag")!
+    const b = await get(etag)
+    expect(b.status).toBe(304)
+    const wrong = await fetch(`${APP_URL}/api/screen/config`, {
+      headers: { "x-screen-token": "token-invalido", "x-screen-code": screen.code },
+    })
+    expect(wrong.status).toBe(401)
   })
 })
 

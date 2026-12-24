@@ -168,8 +168,8 @@ function ChannelsTab({ canEdit }: { canEdit: boolean }) {
   const { toast } = useToast()
 
   useEffect(() => {
-    getJSON<{ items: ThemeOpt[] }>("/api/themes")
-      .then((d) => setThemes(d.items ?? []))
+    getJSON<{ themes: ThemeOpt[] }>("/api/admin/themes")
+      .then((d) => setThemes(d.themes ?? []))
       .catch(() => setThemes([]))
   }, [])
 

@@ -98,7 +98,7 @@ ensure_bun() {
     say "bun $BUN_VERSION ya instalado"
     return
   fi
-  local arch zip base url tmp expected
+  local arch zip base tmp expected
   case "$(uname -m)" in
     x86_64) arch="x64" ;;
     aarch64) arch="aarch64" ;;
@@ -222,6 +222,10 @@ else
     [[ "$(tr -d '[:space:]' < "$NEW_DIR/VERSION")" == "$WANT_VERSION" ]] || die "El artefacto no es la versión $WANT_VERSION"
   fi
 fi
+
+# Caché incremental de Next: único directorio escribible dentro del código
+# (ProtectSystem=strict deja el resto de APP_DIR en solo lectura).
+install -d -m 0750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$NEW_DIR/.next/cache"
 
 # ---------------------------------------------------------------- 6. unidades systemd
 step "Instalando servicios systemd"

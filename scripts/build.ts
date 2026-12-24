@@ -69,6 +69,12 @@ const targetPublic = join(standalone, "public")
 rmSync(targetPublic, { recursive: true, force: true })
 cpSync(publicDir, targetPublic, { recursive: true })
 
+// Datos/secretos NUNCA dentro del artefacto: Next puede arrastrarlos al
+// standalone y se perderían (o filtrarían) en cada despliegue.
+for (const dir of ["db", "upload", "backups", "logs", "tmp", ".git", ".env"]) {
+  rmSync(join(standalone, dir), { recursive: true, force: true })
+}
+
 console.log("✓ Build standalone completo (portable): .next/standalone")
 console.log("  Arranque: bun scripts/start.ts  (NODE_ENV=production, PORT configurable)")
 

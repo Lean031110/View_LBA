@@ -5,6 +5,7 @@ import { pickFields, readBody, logAction } from "@/lib/crud"
 import { broadcast, notifyScreensUpdate } from "@/lib/realtime"
 import { validateData } from "@/lib/validators"
 import { screenAssignment } from "@/lib/signage/validate"
+import { themeRefError } from "@/lib/signage/refs"
 
 const SPEC = {
   name: "s",
@@ -39,6 +40,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!v.ok) return NextResponse.json({ error: v.error, field: v.field }, { status: 400 })
     const a = v.data
     // Validación de existencia de cada referencia (evita asignaciones rotas)
+    if (a.themeId) {
+      const err = await themeRefError(a.themeId)
+      if (err) return NextResponse.json({ error: err, field: "themeId" }, { status: 400 })
+    }
     if (a.groupId) {
       const g = await db.screenGroup.findUnique({ where: { id: a.groupId } })
       if (!g) return NextResponse.json({ error: "El grupo no existe", field: "groupId" }, { status: 400 })
@@ -88,7 +93,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       item.code
     )
   }
-  return NextResponse.json({ item })
+  const { tokenHash: _hash, ...safe } = item
+  return NextResponse.json({ item: safe })
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

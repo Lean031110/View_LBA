@@ -144,7 +144,6 @@ say "CT operativo"
 
 # ---------------------------------------------------------------- 6. instalar
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 [[ -f "$SCRIPT_DIR/install-in-ct.sh" ]] || die "Falta deploy/proxmox/install-in-ct.sh"
 
 pct exec "$CTID" -- mkdir -p /root/viewlba-install

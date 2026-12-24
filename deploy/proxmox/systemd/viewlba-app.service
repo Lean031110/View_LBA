@@ -13,7 +13,10 @@ Group=__USER__
 WorkingDirectory=__APP_DIR__
 EnvironmentFile=__ENV_FILE__
 Environment=NODE_ENV=production
-ExecStart=__BUN_BIN__ __APP_DIR__/.next/standalone/server.js
+Environment=VIEWLBA_HOST=0.0.0.0
+# start.ts fija HOSTNAME/PORT y rutas persistentes absolutas (DB, medios,
+# backups, logs) antes de lanzar el standalone.
+ExecStart=__BUN_BIN__ __APP_DIR__/scripts/start.ts
 Restart=always
 RestartSec=5
 MemoryMax=1G
@@ -30,7 +33,7 @@ ProtectKernelModules=true
 RestrictSUIDSGID=true
 RestrictNamespaces=true
 LockPersonality=true
-ReadWritePaths=__DATA_DIR__ __LOG_DIR__
+ReadWritePaths=__DATA_DIR__ __LOG_DIR__ __APP_DIR__/.next/cache
 
 StandardOutput=journal
 StandardError=journal

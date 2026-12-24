@@ -4,6 +4,7 @@ import { db } from "@/lib/db"
 import { logAction } from "@/lib/crud"
 import { validateData } from "@/lib/validators"
 import { channelUpdate } from "@/lib/signage/validate"
+import { themeRefError } from "@/lib/signage/refs"
 import { readJson, notifyChannelChanged } from "@/lib/signage/api"
 
 /** GET /api/admin/channels/[id] — canal + pantallas + programación. */
@@ -40,6 +41,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const body = await readJson(req)
   const v = validateData(channelUpdate, body)
   if (!v.ok) return NextResponse.json({ error: v.error, field: v.field }, { status: 400 })
+
+  const themeErr = await themeRefError(v.data.themeId)
+  if (themeErr) return NextResponse.json({ error: themeErr, field: "themeId" }, { status: 400 })
 
   const { overrides, ...rest } = v.data
   const data: Record<string, unknown> = { ...rest }
