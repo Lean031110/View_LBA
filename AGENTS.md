@@ -38,3 +38,24 @@ Next.js + React, Prisma/SQLite, Socket.IO (mini-service realtime), RTMP/HTTP-FLV
 - Layout en borrador no se publica; los cambios de zonas vuelven a borrador.
 - Migraciones no destructivas; conservar datos/pairing existentes.
 - Proxmox: instalar en LXC Debian 12/13 no privilegiado, nunca en el host.
+
+## Verificación y trampas conocidas (aprendido)
+
+- El standalone hace `process.chdir(.next/standalone)`: sin rutas absolutas,
+  DB/medios acaban DENTRO del artefacto. Producción arranca con
+  `bun scripts/start.ts` (fija HOSTNAME=0.0.0.0 y rutas persistentes) y
+  `bun run build` purga `db/ upload/ backups/ logs/ tmp/ .git .env` del standalone.
+- Suite completa (job `quality`): `bun test` SIN servidor en :3000
+  (824 pass / 31 skip visibles de integración). Con servidor propio en :3000
+  los tests de integración dejan de saltar y fallan por estado trial/cuota.
+- Integración como CI: `DATABASE_URL="file:../db/e2e.db" bun scripts/e2e-setup.ts`
+  (activa licencia E2E y usuarios demo) + `next dev` con
+  `LOGIN_RATE_LIMIT_IP_MAX=500` y claves VIEWLBA_* de test. Sin ese env el
+  rate limit por IP (12/5min) tumba los logins siguientes (429 en cascada).
+- `themes-gating` y `license-api` levantan su propio `next dev` en 3302/3300:
+  hay que parar el servidor de :3000 antes (Next 16 rechaza dos dev en el repo).
+- Dedup de subidas: si `MediaAsset` existe pero el fichero no (restore de DB sin
+  medios), `/api/upload` re-escribe el mismo `storageKey` en vez de dar 404.
+- Push/PR: el `GITHUB_TOKEN` de este entorno es de solo lectura
+  (`git push` → 403, API refs → 403). GUARDIAN_GITHUB_TOKEN y
+  OH_GIT_CREDENTIAL_* devuelven 401 (caducados).
