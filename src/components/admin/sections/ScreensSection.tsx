@@ -15,11 +15,26 @@ import type { ScreenStatus } from "@/lib/types"
 
 interface ScreenRow {
   id: string; code: string; name: string; location: string | null; notes: string | null; active: boolean
+  channelId: string | null; groupId: string | null; themeId: string | null; layoutId: string | null
+  playlistId: string | null; streamSourceId: string | null; orientation: string | null
+  volume: number | null; muted: boolean | null; resolution: string | null; playerVersion: string | null
+  channel?: { id: string; name: string; slug: string } | null
+  group?: { id: string; name: string } | null
   online?: boolean; live?: ScreenStatus | null
 }
 
-interface FormState { code: string; name: string; location: string; notes: string; active: boolean; pairCode: string }
-const emptyForm: FormState = { code: "", name: "", location: "", notes: "", active: true, pairCode: "" }
+interface Opt { id: string; name: string; code?: string }
+
+interface FormState {
+  code: string; name: string; location: string; notes: string; active: boolean; pairCode: string
+  channelId: string; groupId: string; themeId: string; layoutId: string; playlistId: string
+  streamSourceId: string; orientation: string; volume: string; muted: boolean
+}
+const emptyForm: FormState = {
+  code: "", name: "", location: "", notes: "", active: true, pairCode: "",
+  channelId: "", groupId: "", themeId: "", layoutId: "", playlistId: "", streamSourceId: "",
+  orientation: "landscape", volume: "", muted: true,
+}
 
 export default function ScreensSection({
   user,
@@ -39,6 +54,13 @@ export default function ScreensSection({
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm)
   const [busy, setBusy] = useState(false)
+  // Asignación editorial por pantalla (canal/grupo/tema/layout/playlist/fuente)
+  const [channels, setChannels] = useState<Opt[]>([])
+  const [groups, setGroups] = useState<Opt[]>([])
+  const [themes, setThemes] = useState<Opt[]>([])
+  const [layouts, setLayouts] = useState<Opt[]>([])
+  const [playlists, setPlaylists] = useState<Opt[]>([])
+  const [sources, setSources] = useState<Opt[]>([])
   const { toast } = useToast()
   // FASE 4: VIEWER solo lectura (el backend también lo exige: PUT/POST/PATCH = OPERATOR+)
   const canEdit = user.role === "ADMIN" || user.role === "OPERATOR"
@@ -59,8 +81,19 @@ export default function ScreensSection({
     }
     setBusy(true)
     try {
+      const assignment = {
+        channelId: form.channelId || null,
+        groupId: form.groupId || null,
+        themeId: form.themeId || null,
+        layoutId: form.layoutId || null,
+        playlistId: form.playlistId || null,
+        streamSourceId: form.streamSourceId || null,
+        orientation: form.orientation || "landscape",
+        volume: form.volume === "" ? null : Number(form.volume),
+        muted: form.muted,
+      }
       if (editing) {
-        await putJSON(`/api/admin/screens/${editing}`, form)
+        await putJSON(`/api/admin/screens/${editing}`, { ...form, ...assignment })
       } else {
         const res = await postJSON<{ paired?: boolean; note?: string; pairDelivered?: number }>("/api/admin/screens", {
           ...form,
@@ -144,6 +177,17 @@ export default function ScreensSection({
                       </div>
                       <div className="font-bold text-white mt-1">{sc.name}</div>
                       {sc.location && <div className="text-xs text-white/40 flex items-center gap-1 mt-0.5"><MapPin size={11} /> {sc.location}</div>}
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {sc.channel ? (
+                          <Badge variant="outline" className="text-[10px] text-amber-300/80 border-amber-500/25">{sc.channel.name}</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] text-white/35 border-white/12">sin canal</Badge>
+                        )}
+                        {sc.group && <Badge variant="outline" className="text-[10px] text-white/50 border-white/12">{sc.group.name}</Badge>}
+                        {sc.themeId && <Badge variant="outline" className="text-[10px] text-white/50 border-white/12">tema {sc.themeId}</Badge>}
+                        {sc.layoutId && <Badge variant="outline" className="text-[10px] text-white/50 border-white/12">layout</Badge>}
+                        {sc.streamSourceId && <Badge variant="outline" className="text-[10px] text-emerald-300/70 border-emerald-500/20">vídeo propio</Badge>}
+                      </div>
                     </div>
                     {canEdit ? (
                       <Switch checked={sc.active} onCheckedChange={async (v) => { await putJSON(`/api/admin/screens/${sc.id}`, { active: v }).catch(() => {}); load() }} />
@@ -174,7 +218,17 @@ export default function ScreensSection({
                             <KeyRound size={11} /> Vincular
                           </Button>
                         )}
-                        <Button size="icon" variant="ghost" onClick={() => { setForm({ code: sc.code, name: sc.name, location: sc.location ?? "", notes: sc.notes ?? "", active: sc.active, pairCode: "" }); setEditing(sc.id); setOpen(true) }} className="h-7 w-7 text-white/60 hover:text-white"><Pencil size={13} /></Button>
+                        <Button size="icon" variant="ghost" onClick={() => {
+                          setForm({
+                            code: sc.code, name: sc.name, location: sc.location ?? "", notes: sc.notes ?? "",
+                            active: sc.active, pairCode: "",
+                            channelId: sc.channelId ?? "", groupId: sc.groupId ?? "", themeId: sc.themeId ?? "",
+                            layoutId: sc.layoutId ?? "", playlistId: sc.playlistId ?? "", streamSourceId: sc.streamSourceId ?? "",
+                            orientation: sc.orientation ?? "landscape", volume: sc.volume == null ? "" : String(sc.volume),
+                            muted: sc.muted ?? true,
+                          })
+                          setEditing(sc.id); setOpen(true)
+                        }} className="h-7 w-7 text-white/60 hover:text-white"><Pencil size={13} /></Button>
                         <Button size="icon" variant="ghost" onClick={async () => { if (confirm(`¿Eliminar ${sc.code}?`)) { await deleteJSON(`/api/admin/screens/${sc.id}`).catch(() => {}); load() } }} className="h-7 w-7 text-white/60 hover:text-red-400"><Trash2 size={13} /></Button>
                       </>
                     )}
@@ -225,6 +279,67 @@ export default function ScreensSection({
             <div className="space-y-2 col-span-2">
               <Label className="text-white/80">Notas</Label>
               <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Pantalla 75&quot; HDMI 2" className="bg-white/[0.04] border-white/10" />
+            </div>
+            <div className="col-span-2 pt-2 border-t border-white/10">
+              <p className="text-[11px] uppercase tracking-wide text-white/35 mb-2">Asignación (override de pantalla &gt; canal &gt; global)</p>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-white/80">Canal</Label>
+              <select value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-white/[0.04] px-2 text-sm text-white/85">
+                <option value="">Sin canal</option>
+                {channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-white/80">Grupo</Label>
+              <select value={form.groupId} onChange={(e) => setForm({ ...form, groupId: e.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-white/[0.04] px-2 text-sm text-white/85">
+                <option value="">Sin grupo</option>
+                {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-white/80">Tema propio</Label>
+              <select value={form.themeId} onChange={(e) => setForm({ ...form, themeId: e.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-white/[0.04] px-2 text-sm text-white/85">
+                <option value="">Heredar</option>
+                {themes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-white/80">Layout propio</Label>
+              <select value={form.layoutId} onChange={(e) => setForm({ ...form, layoutId: e.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-white/[0.04] px-2 text-sm text-white/85">
+                <option value="">Heredar</option>
+                {layouts.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-white/80">Playlist propia</Label>
+              <select value={form.playlistId} onChange={(e) => setForm({ ...form, playlistId: e.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-white/[0.04] px-2 text-sm text-white/85">
+                <option value="">Heredar</option>
+                {playlists.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-white/80">Fuente de vídeo</Label>
+              <select value={form.streamSourceId} onChange={(e) => setForm({ ...form, streamSourceId: e.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-white/[0.04] px-2 text-sm text-white/85">
+                <option value="">Global</option>
+                {sources.map((src) => <option key={src.id} value={src.id}>{src.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-white/80">Orientación</Label>
+              <select value={form.orientation} onChange={(e) => setForm({ ...form, orientation: e.target.value })} className="h-9 w-full rounded-md border border-white/10 bg-white/[0.04] px-2 text-sm text-white/85">
+                <option value="landscape">Horizontal</option>
+                <option value="portrait">Vertical</option>
+                <option value="square">Cuadrada</option>
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label className="text-white/80">Volumen propio (%)</Label>
+              <Input value={form.volume} onChange={(e) => setForm({ ...form, volume: e.target.value.replace(/\D/g, "").slice(0, 3) })} placeholder="heredar" className="bg-white/[0.04] border-white/10" inputMode="numeric" />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-4 py-2.5 col-span-2">
+              <Label className="text-white/85">Silenciada (esta pantalla)</Label>
+              <Switch checked={form.muted} onCheckedChange={(v) => setForm({ ...form, muted: v })} />
             </div>
             <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.02] px-4 py-2.5 col-span-2">
               <Label className="text-white/85">Activa</Label>

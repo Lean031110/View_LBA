@@ -49,10 +49,24 @@ async function realtimeOnline(): Promise<boolean> {
 export async function GET() {
   const auth = await requireAuth("VIEWER")
   if (isNextResponse(auth)) return auth
-  const [screens, live, rtOnline] = await Promise.all([db.screen.findMany({ orderBy: { code: "asc" } }), liveStatus(), realtimeOnline()])
+  const [screens, live, rtOnline] = await Promise.all([
+    db.screen.findMany({
+      orderBy: { code: "asc" },
+      // Nombres de canal/grupo para el panel (nunca secretos: tokenHash fuera)
+      include: {
+        channel: { select: { id: true, name: true, slug: true } },
+        group: { select: { id: true, name: true } },
+      },
+    }),
+    liveStatus(),
+    realtimeOnline(),
+  ])
   const liveByCode = new Map(live.map((l) => [l.screenCode, l]))
   const items = screens.map((s) => ({
     ...s,
+    tokenHash: undefined, // jamás sale el hash del token de pairing
+    overrides: s.overridesJson ? JSON.parse(s.overridesJson) : {},
+    overridesJson: undefined,
     online: rtOnline ? (liveByCode.get(s.code)?.online ?? false) : false,
     live: liveByCode.get(s.code) ?? null,
   }))

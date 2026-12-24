@@ -83,3 +83,13 @@ Regenerar → hash sustituido → token antiguo rechazado → TV re-vincula
 ```
 
 `screenCode` NUNCA es el secreto; el token solo existe en claro en la TV y durante la entrega única.
+
+## Motor multipantalla (v3.3)
+
+La publicación por pantalla, la precedencia de configuración (pantalla > canal
+> default), el modelo de canales/playlists/layouts/programación/fuentes de vídeo
+y el funcionamiento offline están documentados en
+[`docs/architecture/MULTISCREEN.md`](architecture/MULTISCREEN.md).
+
+El despliegue en Debian LXC de Proxmox VE está en
+[`docs/deploy/PROXMOX_LXC.md`](deploy/PROXMOX_LXC.md).
