@@ -15,6 +15,13 @@
  */
 import { CONTACT_PHONE, type FeatureAvailability, type FeatureKey, type LicenseStatus } from "./types"
 
+/**
+ * Pantallas que puede crear el trial sin licencia. La gestión multipantalla
+ * completa (sin límite) exige plan comercial; el trial permite demostrar el
+ * flujo real con hasta 3 TVs.
+ */
+export const TRIAL_MAX_SCREENS = 3
+
 export const FEATURE_KEYS: FeatureKey[] = [
   "display.watermark",
   "screens.multiDisplay",

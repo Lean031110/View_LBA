@@ -137,7 +137,9 @@ se confía en el reloj del frontend.
 
 Las features comerciales se resuelven **siempre en el backend**
 (`requireLicenseFeature` → 403). La licencia firma el mapa `features`;
-durante trial/limitado solo lo básico. La UI muestra candados, pero la
+durante trial/limitado solo lo básico (el trial permite crear hasta
+`TRIAL_MAX_SCREENS` = 3 pantallas para probar el flujo multipantalla; el
+resto de features premium quedan bloqueadas). La UI muestra candados, pero la
 autoridad es el servidor: ni localStorage, ni query params, ni estado de
 React desbloquean nada.
 

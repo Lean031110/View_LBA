@@ -107,7 +107,7 @@ segundos**. Todo por la red local: el sistema funciona **sin depender de Interne
   agua, planes **Mensual 30 días / USD 10** y **Anual 365 días / USD 100**, activación sin Internet:
   el cliente copia un código de solicitud, lo manda por WhatsApp y pega el token de licencia que
   recibe. Firma digital Ed25519 por instalación (equipo + disco, ocultos al cliente), funciones
-  premium (multi-pantalla, logotipo, usuarios…) desbloqueadas solo con licencia válida.
+  premium (multi-pantalla sin límite, logotipo, usuarios…) desbloqueadas solo con licencia válida; el trial permite 3 pantallas.
   Emisión con la app Android privada del administrador. Ver
   [docs/LICENSE-SYSTEM.md](docs/LICENSE-SYSTEM.md) y la [wiki](docs/wiki/).
 - 🎨 **Temas de pantalla TV** (v3.1) — gestor de temas en Administración con importación de
@@ -307,7 +307,7 @@ reconectar — sin tocar nada.
 bun run lint        # ESLint — 0 errores · 0 warnings
 bun run typecheck   # TypeScript estricto (src/)
 bun run typecheck:installer  # TypeScript estricto del instalador y la bandeja (installer/ + scripts/)
-bun test            # 776 tests: unit + realtime + pairing + recovery + installer (CLI,
+bun test            # 813 tests: unit + realtime + pairing + recovery + installer (CLI,
                     # adaptadores, bandeja D-Bus con dbus-daemon real) + pipeline de
                     # streaming con ffmpeg publicando por RTMP + temas (parser ZIP/
                     # validator/importer 21 pasos/store/backup con DB real) + gating HTTP
@@ -324,7 +324,7 @@ CI en GitHub Actions — **todo lo anterior en cada push/PR a `main`**:
 
 | Workflow | Qué verifica |
 |---|---|
-| **CI** (`ci.yml`) | **quality**: lint, tipos (`src/` + instalador), gate de versión (`/VERSION` única fuente de verdad), gate de documentación (`check-docs.ts`), 776 tests y build standalone · **integration**: API contra servidor real + licencias (VLREQ2, activación, trial, gating) · **e2e**: Playwright · **security**: `gitleaks` en toda la historia + `bun audit` crítico bloqueante |
+| **CI** (`ci.yml`) | **quality**: lint, tipos (`src/` + instalador), gate de versión (`/VERSION` única fuente de verdad), gate de documentación (`check-docs.ts`), 813 tests y build standalone · **integration**: API contra servidor real + licencias (VLREQ2, activación, trial, gating) · **e2e**: Playwright · **security**: `gitleaks` en toda la historia + `bun audit` crítico bloqueante |
 | **Installer Flow CI** (`installer-flow.yml`) | Flujo completo por SO en runners reales: instalar → bandeja (viva, icono, menú) → iniciar/detener → configurar → **instalación 100 % offline con la red BLOQUEADA** (iptables/firewall) → desinstalar |
 | **Android License Generator** | Lint, tests JVM, fuzz, escaneo anti-claves y **APK firmado y verificado** (apksigner v1+v2+v3, zipalign, badging, análisis del binario) |
 | **Customer Manual** | PDF del manual del cliente regenerado y validado (textos y branding obligatorios) |

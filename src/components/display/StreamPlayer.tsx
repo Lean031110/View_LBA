@@ -22,6 +22,12 @@ interface Props {
   serverLive?: boolean | null
   /** FASE 7: deviceId persistido de ESTA pantalla (de Screen.audioDeviceId) */
   initialSinkId?: string | null
+  /**
+   * URL FLV de la fuente de vídeo ASIGNADA a esta pantalla/canal
+   * (/api/stream/source/<id>/live.flv?t=...). Si falta, se usa la fuente
+   * global histórica. La clave RTMP nunca está en esta URL.
+   */
+  localFlvUrl?: string | null
 }
 
 type UiState = "connecting" | "live" | "reconnecting" | "fallback" | "waiting" | "disabled"
@@ -60,7 +66,14 @@ const LOCAL_FLV_URL = "/api/stream/live.flv"
  *
  * Reconexión automática, watchdog anti-congelamiento y contenido de respaldo.
  */
-export default function StreamPlayer({ settings, audioConfig, onMetrics, serverLive = null, initialSinkId = null }: Props) {
+export default function StreamPlayer({
+  settings,
+  audioConfig,
+  onMetrics,
+  serverLive = null,
+  initialSinkId = null,
+  localFlvUrl = null,
+}: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const hlsRef = useRef<Hls | null>(null)
@@ -193,7 +206,7 @@ export default function StreamPlayer({ settings, audioConfig, onMetrics, serverL
             return
           }
           const player = mod.createPlayer(
-            { type: "flv", isLive: true, url: LOCAL_FLV_URL },
+            { type: "flv", isLive: true, url: localFlvUrl || LOCAL_FLV_URL },
             {
               // Sin worker: máxima compatibilidad con navegadores de TV/kiosco
               // (los workers blob fallan en varios WebKit/Blink embebidos) y
@@ -304,7 +317,7 @@ export default function StreamPlayer({ settings, audioConfig, onMetrics, serverL
       video.loop = false
       tryPlay()
     }
-  }, [settings.streamUrl, settings.streamEnabled, settings.streamProtocol, settings.streamSource, serverLive, isLocal, setState, teardown, scheduleRetry])
+  }, [settings.streamUrl, settings.streamEnabled, settings.streamProtocol, settings.streamSource, serverLive, isLocal, setState, teardown, scheduleRetry, localFlvUrl])
 
   useEffect(() => {
     rebuildRef.current = rebuild
@@ -325,7 +338,7 @@ export default function StreamPlayer({ settings, audioConfig, onMetrics, serverL
     // a "connecting" forma parte del ciclo de vida del player, no de React.
     rebuild()
     return () => teardown()
-  }, [settings.streamUrl, settings.streamEnabled, settings.streamProtocol, settings.streamSource, serverLive])
+  }, [settings.streamUrl, settings.streamEnabled, settings.streamProtocol, settings.streamSource, serverLive, localFlvUrl])
 
   // ---------- Eventos del <video>: como props de React ----------
   const handleVideoPlaying = () => setState("live")

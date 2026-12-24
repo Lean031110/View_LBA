@@ -40,8 +40,40 @@ model Screen {
   // FASE 7: salida de audio seleccionada PARA esta pantalla (el deviceId lo
   // reporta el propio navegador del TV; el admin solo elige de esa lista)
   audioDeviceId String?
+
+  // ---- MULTIPANTALLA (v3.3): asignación editorial + overrides propios ----
+  // Precedencia documentada: override de pantalla > canal asignado > defaults.
+  groupId   String?
+  group     ScreenGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  channelId String?
+  channel   Channel?     @relation(fields: [channelId], references: [id], onDelete: SetNull)
+
+  orientation   String  @default("landscape") // landscape | portrait | square
+  resolution    String? // reportada por el player: "1920x1080"
+  playerVersion String?
+  // Overrides propios (NULL = heredar del canal/default). Validados con Zod.
+  themeId        String?
+  layoutId       String?
+  layout         Layout?       @relation(fields: [layoutId], references: [id], onDelete: SetNull)
+  playlistId     String?
+  playlist       Playlist?     @relation(fields: [playlistId], references: [id], onDelete: SetNull)
+  streamSourceId String?
+  streamSource   StreamSource? @relation(fields: [streamSourceId], references: [id], onDelete: SetNull)
+  volume         Int?
+  muted          Boolean?
+  // JSON de overrides adicionales (claves de PublicSettings permitidas)
+  overridesJson  String?
+  pairedAt       DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  publications  Publication[]
+  scheduleRules ScheduleRule[]
+
+  @@index([channelId])
+  @@index([groupId])
+  @@index([active])
 }
 
 // ============ PROMOTIONS ============
@@ -272,6 +304,296 @@ model Theme {
   updatedAt    DateTime @updatedAt
 
   @@index([installedAt])
+}
+
+// ============ SCREEN GROUPS ============
+// Agrupación por localización/función (salón, entrada, cocina, terraza, caja…).
+// Una regla de programación puede apuntar a un grupo completo.
+model ScreenGroup {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  color       String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  screens       Screen[]
+  scheduleRules ScheduleRule[]
+
+  @@index([order])
+}
+
+// ============ CHANNELS ============
+// Canal editorial REUTILIZABLE: tema + layout + playlist + fuente de vídeo.
+// Varias pantallas pueden compartir canal (actualizaciones compartidas) y cada
+// pantalla puede sobrescribir cualquier campo (override de pantalla).
+model Channel {
+  id          String   @id @default(cuid())
+  slug        String   @unique // identificador estable [a-z0-9-]
+  name        String
+  description String?
+  active      Boolean  @default(true)
+  timezone    String? // null = heredar Settings.timezone
+
+  themeId        String? // id de paquete de tema (integrado o importado)
+  layoutId       String?
+  layout         Layout?        @relation(fields: [layoutId], references: [id], onDelete: SetNull)
+  playlistId     String?
+  playlist       Playlist?      @relation(fields: [playlistId], references: [id], onDelete: SetNull)
+  streamSourceId String?
+  streamSource   StreamSource?  @relation(fields: [streamSourceId], references: [id], onDelete: SetNull)
+
+  volume        Int     @default(80)
+  muted         Boolean @default(true)
+  tickerEnabled Boolean @default(true)
+  // JSON validado de overrides de presentación (subconjunto de PublicSettings)
+  settingsJson  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  screens       Screen[]
+  scheduleRules ScheduleRule[]
+  publications  Publication[]
+
+  @@index([active])
+}
+
+// ============ MEDIA LIBRARY ============
+// Archivo físico validado por magic bytes + checksum. storageKey es SIEMPRE
+// relativa a MEDIA_DIR y generada por el servidor (nunca un nombre del cliente).
+model MediaAsset {
+  id           String   @id @default(cuid())
+  name         String
+  kind         String // image | video | audio | document
+  mimeType     String
+  sizeBytes    Int
+  sha256       String   @unique // deduplicación real por contenido
+  width        Int?
+  height       Int?
+  durationMs   Int?
+  storageKey   String   @unique
+  thumbnailKey String?
+  status       String   @default("ready") // pending | processing | ready | rejected | missing
+  folder       String?
+  tagsJson     String   @default("[]")
+  favorite     Boolean  @default(false)
+  createdBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  playlistItems    PlaylistItem[]
+  emergencyMessages EmergencyMessage[]
+  streamSources    StreamSource[]
+
+  @@index([kind, createdAt])
+  @@index([status])
+  @@index([folder])
+}
+
+// ============ PLAYLISTS ============
+model Playlist {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  active      Boolean  @default(true)
+  loopMode    String   @default("loop") // loop | once
+  shuffle     Boolean  @default(false)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items    PlaylistItem[]
+  channels Channel[]
+  screens  Screen[]
+  scheduleRules ScheduleRule[]
+
+  @@index([active])
+}
+
+model PlaylistItem {
+  id       String   @id @default(cuid())
+  playlistId String
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+
+  kind           String // media | widget | stream | message | page
+  mediaAssetId   String?
+  mediaAsset     MediaAsset?   @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict)
+  streamSourceId String?
+  streamSource   StreamSource? @relation(fields: [streamSourceId], references: [id], onDelete: Restrict)
+  widgetType     String? // clock | ticker | promotions | dish | image | video | live-stream | text | qr
+  configJson     String   @default("{}") // configuración validada del widget/mensaje
+  orderIndex     Int      @default(0)
+  durationMs     Int      @default(10000)
+  transition     String   @default("fade") // fade | slide | none
+  fit            String   @default("cover") // cover | contain
+  enabled        Boolean  @default(true)
+  validFrom      DateTime?
+  validUntil     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([playlistId, orderIndex])
+  @@index([mediaAssetId])
+}
+
+// ============ LAYOUTS (declarativos, sin JS ejecutable) ============
+model Layout {
+  id           String   @id @default(cuid())
+  name         String
+  description  String?
+  aspectRatio  String   @default("16:9") // 16:9 | 9:16 | 1:1
+  canvasWidth  Int      @default(1920)
+  canvasHeight Int      @default(1080)
+  background   String?
+  status       String   @default("draft") // draft | published | archived
+  version      Int      @default(1)
+  publishedAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  zones    LayoutZone[]
+  channels Channel[]
+  screens  Screen[]
+
+  @@index([status])
+}
+
+model LayoutZone {
+  id       String @id @default(cuid())
+  layoutId String
+  layout   Layout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+
+  name       String
+  // Coordenadas NORMALIZADAS 0..1 (independientes de la resolución del TV)
+  x          Float
+  y          Float
+  width      Float
+  height     Float
+  zIndex     Int    @default(0)
+  widgetType String // clock | image | video | live-stream | playlist | ticker | promotions | dish | menu | text | qr | socials | logo | schedule
+  configJson String @default("{}")
+  fit        String @default("cover") // cover | contain
+  opacity    Float  @default(1)
+  visible    Boolean @default(true)
+  order      Int    @default(0)
+
+  @@index([layoutId, zIndex])
+}
+
+// ============ SCHEDULE RULES (programación avanzada) ============
+// Regla determinista con prioridad. targetType screen|group|channel|all.
+// kind: content (sustituye la playlist) | filler (solo huecos) | emergency.
+model ScheduleRule {
+  id         String   @id @default(cuid())
+  name       String
+  enabled    Boolean  @default(true)
+  targetType String   @default("all") // screen | group | channel | all
+  screenId   String?
+  screen     Screen?  @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  groupId    String?
+  group      ScreenGroup? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  channelId  String?
+  channel    Channel? @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  weekdays  String    @default("0,1,2,3,4,5,6") // 0=domingo … 6=sábado
+  startDate DateTime?
+  endDate   DateTime?
+  startTime String? // "HH:MM" (hora local de la regla)
+  endTime   String? // "HH:MM" — si end <= start la ventana cruza medianoche
+  timezone  String  @default("America/Havana")
+
+  priority Int    @default(0)
+  kind     String @default("content") // content | filler | emergency
+
+  // Acción: aplicar playlist / layout / canal a las pantallas objetivo
+  playlistId String?
+  playlist   Playlist? @relation(fields: [playlistId], references: [id], onDelete: SetNull)
+  layoutId   String?
+  themeId    String?
+  message    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, priority])
+  @@index([targetType])
+}
+
+// ============ STREAM SOURCES (vídeo independiente por pantalla/canal) ============
+// Cada fuente tiene su PROPIA clave (streamKey, secreto de servidor: NUNCA se
+// serializa al navegador/TV). app + streamKey identifican la publicación RTMP
+// en el mini-servicio; el estado se mantiene POR FUENTE.
+model StreamSource {
+  id     String @id @default(cuid())
+  name   String
+  type   String @default("rtmp_local") // rtmp_local | hls | mp4 | external_url
+  active Boolean @default(true)
+
+  // RTMP local (OBS): app y clave independientes por fuente
+  app       String  @default("live")
+  streamKey String? // secreto de servidor — jamás se devuelve por la API
+  keyPrefix String? // 4 primeros caracteres (solo para mostrar en el panel)
+
+  // Fuentes no RTMP
+  hlsUrl     String?
+  fileMediaId String?
+  fileMedia  MediaAsset? @relation(fields: [fileMediaId], references: [id], onDelete: SetNull)
+
+  fallbackType     String  @default("message") // message | image | video | playlist
+  fallbackMessage  String?
+  fallbackImageUrl String?
+  fallbackVideoUrl String?
+  reconnectPolicy  String  @default("exponential") // exponential | manual
+  maxReconnectMs   Int     @default(30000)
+
+  lastPublishedAt DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  screens       Screen[]
+  channels      Channel[]
+  playlistItems PlaylistItem[]
+
+  @@index([active])
+}
+
+// ============ PUBLICATIONS (versionado + rollback) ============
+// Snapshot del bundle efectivo entregado a una pantalla (o canal). Permite
+// rollback y auditar qué vio cada TV en cada momento.
+model Publication {
+  id        String   @id @default(cuid())
+  screenId  String?
+  screen    Screen?  @relation(fields: [screenId], references: [id], onDelete: Cascade)
+  channelId String?
+  channel   Channel? @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  version   Int
+  payloadJson String
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  @@index([screenId, createdAt])
+  @@index([channelId, createdAt])
+}
+
+// ============ EMERGENCY MESSAGES ============
+// Overlay temporal con alcance screen|group|all, prioridad y expiración.
+model EmergencyMessage {
+  id        String   @id @default(cuid())
+  scopeType String   @default("all") // screen | group | all
+  scopeId   String?
+  message   String
+  mediaAssetId String?
+  mediaAsset   MediaAsset? @relation(fields: [mediaAssetId], references: [id], onDelete: SetNull)
+  priority  Int      @default(100)
+  startsAt  DateTime @default(now())
+  expiresAt DateTime
+  active    Boolean  @default(true)
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  @@index([active, expiresAt])
 }
 
 // ============ AUDIT LOG ============

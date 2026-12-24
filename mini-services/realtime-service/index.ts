@@ -269,10 +269,26 @@ function snapshot() {
   }))
 }
 
-function emitToTarget(event: string, payload: unknown, target?: string, screenCode?: string) {
+function emitToTarget(
+  event: string,
+  payload: unknown,
+  target?: string,
+  screenCode?: string,
+  screenCodes?: string[]
+) {
   if (target === "admins") return io.to("admins").emit(event, payload)
   if (target === "screens") {
     const safe = sanitizeForScreens(payload)
+    // MULTIPANTALLA (v3.3): el API interno puede dirigir un evento a un
+    // CONJUNTO de pantallas (p. ej. todas las de un canal). La lista la
+    // calcula el servidor desde la DB; el cliente nunca la controla.
+    if (Array.isArray(screenCodes) && screenCodes.length > 0) {
+      const wanted = new Set(screenCodes.map(String))
+      for (const s of screens.values()) {
+        if (wanted.has(s.screenCode)) io.to(s.socketId).emit(event, safe)
+      }
+      return
+    }
     if (screenCode) {
       for (const s of screens.values()) {
         if (s.screenCode === screenCode) io.to(s.socketId).emit(event, safe)
@@ -534,7 +550,7 @@ const internalServer = createServer((req: IncomingMessage, res: ServerResponse) 
     req.on("data", (c) => (body += c))
     req.on("end", () => {
       try {
-        const { event, payload, target, screenCode, room } = JSON.parse(body || "{}")
+        const { event, payload, target, screenCode, screenCodes, room } = JSON.parse(body || "{}")
         // FASE 32: emisión a un ROOM de pairing (pair:NNNNNN) — validado por
         // prefijo: el API interno NUNCA puede apuntar a rooms arbitrarias.
         // Se responde con el número de clientes del room (¿la TV esperaba?).
@@ -544,7 +560,13 @@ const internalServer = createServer((req: IncomingMessage, res: ServerResponse) 
           res.writeHead(200, { "Content-Type": "application/json" })
           return res.end(JSON.stringify({ ok: true, event, room, clients }))
         }
-        emitToTarget(event, payload, target, screenCode)
+        emitToTarget(
+          event,
+          payload,
+          target,
+          screenCode,
+          Array.isArray(screenCodes) ? screenCodes.slice(0, 200).map(String) : undefined
+        )
         res.writeHead(200, { "Content-Type": "application/json" })
         res.end(JSON.stringify({ ok: true, event, delivered: true }))
       } catch (e) {
