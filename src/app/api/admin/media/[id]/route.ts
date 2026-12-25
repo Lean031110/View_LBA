@@ -8,6 +8,7 @@ import { mediaUpdate } from "@/lib/signage/validate"
 import { readJson } from "@/lib/signage/api"
 import { rm } from "fs/promises"
 import path from "path"
+import { isInsideDir } from "@/lib/safe-path"
 import { resolveMediaDir } from "@/lib/media"
 
 /** PUT /api/admin/media/[id] — metadatos (nombre, carpeta, tags, favorito). */
@@ -60,7 +61,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   for (const key of [asset.storageKey, asset.thumbnailKey]) {
     if (!key) continue
     const target = path.resolve(mediaDir, key)
-    if (target.startsWith(mediaDir + path.sep)) await rm(target, { force: true }).catch(() => {})
+    if (isInsideDir(mediaDir, target)) await rm(target, { force: true }).catch(() => {})
   }
   await db.mediaAsset.delete({ where: { id } })
   await logAction(auth, "MEDIA_DELETED", "media", asset.name, { resource: "media", resourceId: id })

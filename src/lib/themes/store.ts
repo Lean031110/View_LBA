@@ -22,6 +22,7 @@ import { randomBytes } from "node:crypto"
 import path from "node:path"
 import type { PrismaClient } from "@prisma/client"
 import { db as defaultDb } from "@/lib/db"
+import { isInsideDir, resolveWithinDir } from "@/lib/safe-path"
 import { broadcast } from "@/lib/realtime"
 import { parseVTheme, serializeAssets, type ParsedVTheme } from "./package"
 import { validateThemeSpec } from "./validate"
@@ -318,8 +319,9 @@ export async function deleteTheme(themeId: string): Promise<DeleteResult> {
 
   // Borrado del dir aislado (solo su propio dir — jamás fuera de imported/)
   const target = path.join(importedRoot(), row.dir)
-  // Guarda dura: el path resuelto DEBE quedar dentro de importedRoot()
-  if (!path.resolve(target).startsWith(path.resolve(importedRoot()) + path.sep)) {
+  // Guarda dura: el path resuelto DEBE quedar dentro de importedRoot() y no
+  // puede ser ni el propio root ni un symlink que salga de él.
+  if (!isInsideDir(path.resolve(importedRoot()), path.resolve(target)) || path.resolve(target) === path.resolve(importedRoot())) {
     throw new ThemeError("storage_error", "Ruta interna de tema inválida (defensa anti-traversal)")
   }
   await rm(target, { recursive: true, force: true }).catch(() => {})
@@ -423,8 +425,10 @@ export async function readThemeAsset(themeId: string, assetName: string): Promis
   const hit = declared.find((a) => a.name === assetName)
   if (!hit) return null
 
-  const target = path.join(importedRoot(), row.dir, "assets", assetName)
-  if (!path.resolve(target).startsWith(path.resolve(importedRoot()) + path.sep)) return null
+  // `resolveWithinDir` compara paths REALES: un symlink plantado dentro del
+  // tema que apunte fuera de imported/ no se sirve.
+  const target = await resolveWithinDir(importedRoot(), path.join(row.dir, "assets", assetName))
+  if (!target) return null
 
   try {
     const data = await readFile(target)

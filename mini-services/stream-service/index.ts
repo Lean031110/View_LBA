@@ -63,12 +63,12 @@ function requireRealtimeToken(): string {
 }
 
 const REALTIME_TOKEN = requireRealtimeToken()
-const REALTIME_URL = "http://127.0.0.1:3004/broadcast"
+const REALTIME_URL = `http://127.0.0.1:${ENV.REALTIME_INTERNAL_PORT || 3004}/broadcast`
 const DB_PATH = resolveDbPath(ENV.DATABASE_URL || `file:${resolve(ROOT_DIR, "db", "custom.db")}`)
 
 const RTMP_PORT = Number(ENV.RTMP_PORT || 1935)
 const HTTP_FLV_PORT = Number(ENV.HTTP_FLV_PORT || 8000)
-const CONTROL_PORT = 8100 // interno, solo localhost
+const CONTROL_PORT = Number(ENV.STREAM_CONTROL_PORT || 8100) // interno, solo localhost
 
 const log = (...a: unknown[]) => console.log(`[stream-service ${new Date().toISOString().slice(11, 19)}]`, ...a)
 

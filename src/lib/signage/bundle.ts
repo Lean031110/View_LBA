@@ -14,7 +14,7 @@ import { db } from "@/lib/db"
 import { getLicenseSystemState } from "@/lib/licensing"
 import { resolveThemeById } from "@/lib/themes"
 import { inPromoWindow, getTimeParts } from "@/lib/timezone"
-import { signPlaybackToken } from "./playback-token"
+import { PLAYBACK_TOKEN_TTL_MS, signPlaybackToken } from "./playback-token"
 import type { PublicSettings } from "@/lib/types"
 import { resolveEffectiveConfig, resolveSchedule, applyScheduleToConfig, resolveEmergency } from "./resolve"
 import { toPublicSettings } from "./settings"
@@ -63,6 +63,29 @@ function hashBundle(payload: unknown): string {
 function mediaUrl(storageKey: string | null | undefined): string | null {
   if (!storageKey) return null
   return `/api/files/${storageKey.split("/").map(encodeURIComponent).join("/")}`
+}
+
+/**
+ * Descriptor ESTABLE de la fuente de vídeo para el hash del bundle: cambia solo
+ * cuando cambia lo que la TV reproduce (fuente, fallbacks, reconexión). El token
+ * de reproducción y su vencimiento quedan FUERA: si entrasen en el hash, cada
+ * emisión de token cambiaría la versión y el player nunca podría usar
+ * If-None-Match/304 (refrescos innecesarios de la publicación completa).
+ */
+export function streamForHash(stream: StreamSourcePublic | null): unknown {
+  if (!stream) return null
+  return {
+    id: stream.id,
+    type: stream.type,
+    playbackPath: stream.playbackUrl ? stream.playbackUrl.split("?")[0] : null,
+    hlsUrl: stream.hlsUrl,
+    fallbackType: stream.fallbackType,
+    fallbackMessage: stream.fallbackMessage,
+    fallbackImageUrl: stream.fallbackImageUrl,
+    fallbackVideoUrl: stream.fallbackVideoUrl,
+    reconnectPolicy: stream.reconnectPolicy,
+    maxReconnectMs: stream.maxReconnectMs,
+  }
 }
 
 export async function buildScreenBundle({ screenId, preview = false, now = new Date() }: BuildBundleOptions): Promise<ScreenBundle | null> {
@@ -298,6 +321,7 @@ export async function buildScreenBundle({ screenId, preview = false, now = new D
   let stream: StreamSourcePublic | null = null
   if (streamRow && streamRow.active) {
     const isLocal = streamRow.type === "rtmp_local" && !!streamRow.streamKey
+    const tokenExpiresAt = isLocal ? Date.now() + PLAYBACK_TOKEN_TTL_MS : null
     stream = {
       id: streamRow.id,
       name: streamRow.name,
@@ -306,6 +330,7 @@ export async function buildScreenBundle({ screenId, preview = false, now = new D
       playbackUrl: isLocal
         ? `/api/stream/source/${streamRow.id}/live.flv?t=${signPlaybackToken(streamRow.id, screen.id)}`
         : null,
+      tokenExpiresAt,
       hlsUrl: streamRow.type === "mp4" && streamRow.fileMedia ? mediaUrl(streamRow.fileMedia.storageKey) : streamRow.hlsUrl,
       fallbackType: streamRow.fallbackType,
       fallbackMessage: streamRow.fallbackMessage,
@@ -371,7 +396,7 @@ export async function buildScreenBundle({ screenId, preview = false, now = new D
     theme: { id: theme.id, version: theme.version },
     layout,
     playlist,
-    stream,
+    stream: streamForHash(stream),
     schedule: decision ? { id: decision.rule.id, name: decision.rule.name, reason: decision.reason } : null,
     emergency,
     content: {

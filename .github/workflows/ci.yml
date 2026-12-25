@@ -79,6 +79,16 @@ jobs:
         # y el import roto de scripts/restore.ts (purgeInvalidThemes).
         run: bun run typecheck:installer
 
+      - name: ShellCheck de los instaladores y verificación de unidades systemd
+        # Los scripts de deploy son el único camino de instalación en Proxmox:
+        # un error de shell solo se veía en el servidor del cliente. Aquí se
+        # valida la sintaxis/estilo y que cada unidad systemd (renderizada con
+        # rutas FHS reales) pase `systemd-analyze verify`.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          shellcheck -S warning deploy/proxmox/*.sh deploy/linux/*.sh installer/*.sh 2>/dev/null || shellcheck -S warning deploy/proxmox/*.sh deploy/linux/*.sh
+          bash deploy/proxmox/verify-units.sh
+
       - name: Tests unit + mini-services + pipeline de streaming
         # 776 tests / 47 suites: unit, realtime-service (spawn propio
         # :3103/:3104), stream-pipeline FASE 23 (spawn propio

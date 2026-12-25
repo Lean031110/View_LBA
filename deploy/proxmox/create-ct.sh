@@ -148,9 +148,34 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 pct exec "$CTID" -- mkdir -p /root/viewlba-install
 pct push "$CTID" "$SCRIPT_DIR/install-in-ct.sh" /root/viewlba-install/install-in-ct.sh --perms 700
-pct push "$CTID" "$SCRIPT_DIR/../.." /root/viewlba-install/src --recursive --exclude node_modules --exclude .next --exclude .git 2>/dev/null || {
-  warn "No se pudo copiar el checkout completo; se instalará desde artefacto si lo indicas en --install-args."
-}
+
+# `pct push` solo copia ARCHIVOS (no tiene --recursive ni --exclude). El árbol
+# del repo se empaqueta en el host y se desempaqueta dentro del CT. Se excluye
+# lo reconstruible o privado: node_modules/.next/.git, DB, medios, backups,
+# entorno y tests E2E. El instalador vuelve a instalar dependencias y compilar.
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+SRC_TARBALL="$(mktemp -t viewlba-src-XXXXXX.tar.gz)"
+CLEAN_TARBALL=1
+cleanup_tarball() { if [[ "${CLEAN_TARBALL:-0}" == "1" ]]; then rm -f "$SRC_TARBALL"; fi; }
+trap cleanup_tarball EXIT
+
+# Copia de trabajo: nunca se empaqueta el .git del usuario tal cual, y los
+# archivos propios del host (DB, medios, .env) no deben viajar al CT.
+echo "Empaquetando código fuente de $REPO_ROOT…"
+tar -C "$REPO_ROOT" \
+  --exclude=./node_modules --exclude=./.next --exclude=./.git \
+  --exclude=./db --exclude=./upload --exclude=./backups --exclude=./logs \
+  --exclude=./.env --exclude='./*.db' --exclude='./*.db-*' \
+  --exclude=./e2e/test-results --exclude=./playwright-report \
+  --warning=no-file-changed \
+  -czf "$SRC_TARBALL" . || die "No se pudo empaquetar el repositorio"
+
+pct push "$CTID" "$SRC_TARBALL" /root/viewlba-install/src.tar.gz --perms 600
+rm -f "$SRC_TARBALL"; CLEAN_TARBALL=0
+pct exec "$CTID" -- bash -lc 'mkdir -p /root/viewlba-install/src && tar -xzf /root/viewlba-install/src.tar.gz -C /root/viewlba-install/src && rm -f /root/viewlba-install/src.tar.gz' \
+  || die "No se pudo desempaquetar el código dentro del CT"
+pct exec "$CTID" -- test -f /root/viewlba-install/src/package.json \
+  || die "La copia dentro del CT no contiene package.json (transferencia incompleta)"
 
 echo
 say "Ejecutando instalador dentro del CT $CTID…"

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { proxyFlv } from "@/lib/stream-proxy"
 import { verifyPlaybackToken } from "@/lib/signage/playback-token"
+import { isScreenAuthorizedForSource } from "@/lib/signage/stream-auth"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -19,6 +20,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const payload = verifyPlaybackToken(id, token)
   if (!payload) {
     return NextResponse.json({ error: "Token de reproducción inválido o expirado" }, { status: 401 })
+  }
+
+  // El token prueba QUIÉN pidió la fuente, pero el derecho se re-evalúa:
+  // pairing revocado, pantalla desactivada o fuente reasignada → 403 aunque el
+  // token siga vigente hasta 6 h.
+  if (!(await isScreenAuthorizedForSource(payload.screenId, id))) {
+    return NextResponse.json({ error: "La pantalla ya no tiene acceso a esta fuente" }, { status: 403 })
   }
 
   const source = await db.streamSource.findUnique({

@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { logAction } from "@/lib/crud"
 import { broadcast } from "@/lib/realtime"
 import { getPrimaryLanIp } from "@/lib/net"
+import { streamControlUrl } from "@/lib/internal-endpoints"
 
 export const dynamic = "force-dynamic"
 
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     uptimeSec: number
   } | null = null
   try {
-    const res = await fetch("http://127.0.0.1:8100/status", {
+    const res = await fetch(streamControlUrl("/status"), {
       cache: "no-store",
       signal: AbortSignal.timeout(1500),
     })

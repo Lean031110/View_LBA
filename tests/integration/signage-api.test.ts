@@ -49,6 +49,21 @@ const SERVER_UP = await (async () => {
   }
 })()
 
+/** Lista de rutas cuyo valor difiere entre dos bundles (ignora serverTime). */
+function diffBundles(x: unknown, y: unknown, path = ""): string[] {
+  if (Array.isArray(x) && Array.isArray(y)) {
+    if (x.length !== y.length) return [`${path} (longitud ${x.length} ≠ ${y.length})`]
+    return x.flatMap((v, i) => diffBundles(v, y[i], `${path}[${i}]`))
+  }
+  if (x && y && typeof x === "object" && typeof y === "object") {
+    const keys = new Set([...Object.keys(x as object), ...Object.keys(y as object)])
+    return [...keys]
+      .filter((k) => k !== "serverTime")
+      .flatMap((k) => diffBundles((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], `${path}/${k}`))
+  }
+  return x === y ? [] : [`${path}: ${JSON.stringify(x)} → ${JSON.stringify(y)}`]
+}
+
 interface ScreenRow {
   id: string
   code: string
@@ -103,6 +118,11 @@ describe.skipIf(!SERVER_UP)("publicación por pantalla (integración)", () => {
     expect(raw).not.toContain("tokenHash")
     expect(raw).not.toContain("REALTIME_TOKEN")
     const b = await api("GET", `/api/screen/config?screenId=${screen.id}`, undefined, cookie)
+    // Diagnóstico: si la versión oscila, se imprime QUÉ campo cambió (el hash
+    // depende del contenido completo, no solo de los ids).
+    if ((a.data as { version: string }).version !== (b.data as { version: string }).version) {
+      console.error("version inestable:", diffBundles(a.data, b.data))
+    }
     expect((b.data as { version: string }).version).toBe((a.data as { version: string }).version)
     expect(a.headers.get("etag")).toBe(b.headers.get("etag"))
   })
@@ -177,6 +197,78 @@ describe.skipIf(!SERVER_UP)("publicación por pantalla (integración)", () => {
       headers: { "x-screen-token": "token-invalido", "x-screen-code": screen.code },
     })
     expect(wrong.status).toBe(401)
+  })
+
+  it("vídeo por pantalla: fuente propia, token renovable y revocación inmediata", async () => {
+    if (!cookie || screens.length < 2) return
+    const [s1, s2] = screens
+
+    // Dos fuentes RTMP independientes, cada una con SU clave
+    const srcA = await api(
+      "POST",
+      "/api/admin/stream-sources",
+      { name: `IT OBS A ${Date.now()}`, type: "rtmp_local", streamKey: "ignorada" },
+      cookie
+    )
+    if (srcA.status === 403) return // licencia sin multipantalla en este entorno
+    expect(srcA.status).toBe(201)
+    const sourceA = (srcA.data as { item: { id: string }; streamKey: string }).item
+    const keyA = (srcA.data as { streamKey: string }).streamKey
+    const srcB = await api(
+      "POST",
+      "/api/admin/stream-sources",
+      { name: `IT OBS B ${Date.now()}`, type: "rtmp_local" },
+      cookie
+    )
+    const sourceB = (srcB.data as { item: { id: string } }).item
+
+    // Asignación distinta por pantalla (override, no global)
+    expect((await api("PUT", `/api/admin/screens/${s1.id}`, { streamSourceId: sourceA.id }, cookie)).status).toBe(200)
+    expect((await api("PUT", `/api/admin/screens/${s2.id}`, { streamSourceId: sourceB.id }, cookie)).status).toBe(200)
+
+    const cfg1 = (await api("GET", `/api/screen/config?screenId=${s1.id}`, undefined, cookie)).data as {
+      stream: { id: string; playbackUrl: string; tokenExpiresAt: number } | null
+    }
+    const cfg2 = (await api("GET", `/api/screen/config?screenId=${s2.id}`, undefined, cookie)).data as {
+      stream: { id: string } | null
+    }
+    expect(cfg1.stream?.id).toBe(sourceA.id)
+    expect(cfg2.stream?.id).toBe(sourceB.id)
+
+    // La clave RTMP nunca sale del servidor
+    const raw = JSON.stringify([cfg1, cfg2])
+    expect(raw).not.toContain(keyA)
+    expect(cfg1.stream?.playbackUrl).toMatch(/^\/api\/stream\/source\/.+\/live\.flv\?t=/)
+    expect(cfg1.stream!.tokenExpiresAt).toBeGreaterThan(Date.now())
+
+    // Renovación: sin identidad de pantalla → 401
+    expect((await fetch(`${APP_URL}/api/screen/stream-token`)).status).toBe(401)
+
+    // Con la identidad de la pantalla 1 → URL nueva, pero mismo descriptor
+    const tok = await api("POST", `/api/admin/screens/${s1.id}/token`, undefined, cookie)
+    if (tok.status === 200) {
+      const screenToken = (tok.data as { token: string }).token
+      const hdr = { "x-screen-token": screenToken, "x-screen-code": s1.code }
+      const renew = await fetch(`${APP_URL}/api/screen/stream-token`, { headers: hdr })
+      expect(renew.status).toBe(200)
+      const renewed = (await renew.json()) as { sourceId: string; playbackUrl: string; tokenExpiresAt: number }
+      expect(renewed.sourceId).toBe(sourceA.id)
+      expect(renewed.playbackUrl).toContain(`/api/stream/source/${sourceA.id}/live.flv?t=`)
+
+      // El proxy FLV revalida el derecho en CADA petición: tras revocar la
+      // asignación el acceso con el MISMO token pasa a 403 (no 200).
+      const flvUrl = `${APP_URL}${renewed.playbackUrl}`
+      await api("PUT", `/api/admin/screens/${s1.id}`, { streamSourceId: null }, cookie)
+      const revoked = await fetch(flvUrl, { headers: { "x-screen-token": screenToken } })
+      expect(revoked.status).toBe(403)
+      expect((await fetch(`${APP_URL}/api/screen/stream-token`, { headers: hdr })).status).toBe(404)
+    }
+
+    // Limpieza (no afecta a la fuente B, que sigue asignada e intacta)
+    await api("PUT", `/api/admin/screens/${s1.id}`, { streamSourceId: null }, cookie)
+    await api("PUT", `/api/admin/screens/${s2.id}`, { streamSourceId: null }, cookie)
+    expect((await api("DELETE", `/api/admin/stream-sources/${sourceA.id}`, undefined, cookie)).status).toBeLessThan(300)
+    expect((await api("DELETE", `/api/admin/stream-sources/${sourceB.id}`, undefined, cookie)).status).toBeLessThan(300)
   })
 })
 

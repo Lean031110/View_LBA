@@ -26,6 +26,8 @@ import { WifiOff } from "lucide-react"
 const SCREEN_KEY = "signage.screenCode"
 const SCREEN_CHOSEN_KEY = "signage.screenChosen"
 const SCREEN_TOKEN_KEY = "signage.screenToken" // token de pairing (FASE 5/32)
+/** Se renueva el token de vídeo 20 min antes de caducar (TTL del token: 6 h). */
+const TOKEN_REFRESH_MARGIN_MS = 20 * 60 * 1000
 
 /**
  * PANTALLA TV — Aplicación de señalización digital para televisores.
@@ -52,6 +54,7 @@ export default function TvDisplay() {
   const socketRef = useRef<Socket | null>(null)
   const failCountRef = useRef(0)
   const metricsRef = useRef<StreamMetrics | null>(null)
+  const bundleRef = useRef<ScreenBundle | null>(null)
 
   // ---------- Carga de contenido ----------
   // FASE 34 (offline): el último bundle VÁLIDO se persiste en localStorage
@@ -78,6 +81,33 @@ export default function TvDisplay() {
     }
   }, [])
 
+  /**
+   * Renueva SOLO la URL de reproducción (token firmado de 6 h). La versión del
+   * bundle es estable, así que sin esto el vídeo se cortaría al caducar el
+   * token sin que llegue una publicación nueva.
+   */
+  const refreshStreamToken = useCallback(async () => {
+    const token = localStorage.getItem(SCREEN_TOKEN_KEY)
+    const code = localStorage.getItem(SCREEN_KEY) ?? ""
+    if (!token) return
+    try {
+      const res = await fetch("/api/screen/stream-token", {
+        headers: { "x-screen-token": token, "x-screen-code": code },
+        cache: "no-store",
+      })
+      if (!res.ok) return
+      const data = (await res.json()) as { playbackUrl: string; tokenExpiresAt: number }
+      setScreenBundle((prev) => {
+        if (!prev || !prev.stream) return prev
+        const next = { ...prev, stream: { ...prev.stream, playbackUrl: data.playbackUrl, tokenExpiresAt: data.tokenExpiresAt } }
+        bundleRef.current = next
+        return next
+      })
+    } catch {
+      // sin red: el player sigue con el último contenido (buffer/fallback)
+    }
+  }, [])
+
   const fetchContent = useCallback(async () => {
     const token = localStorage.getItem(SCREEN_TOKEN_KEY)
     const code = localStorage.getItem(SCREEN_KEY) ?? ""
@@ -87,8 +117,19 @@ export default function TvDisplay() {
         const res = await fetch("/api/screen/config", {
           headers: { "x-screen-token": token, "x-screen-code": code },
         })
+        // 304 = publicación sin cambios: el estado actual sigue siendo válido.
+        // No se re-renderiza ni se pierde el vídeo en curso.
+        if (res.status === 304) {
+          setBackendOnline(true)
+          setStaleContent(false)
+          failCountRef.current = 0
+          const expiresAt = bundleRef.current?.stream?.tokenExpiresAt ?? null
+          if (expiresAt && expiresAt - Date.now() < TOKEN_REFRESH_MARGIN_MS) void refreshStreamToken()
+          return
+        }
         if (res.ok) {
           const bundle = (await res.json()) as ScreenBundle
+          bundleRef.current = bundle
           setScreenBundle(bundle)
           const data = bundleToContent(bundle)
           setContent(data)
@@ -110,6 +151,9 @@ export default function TvDisplay() {
               orientation: window.innerHeight > window.innerWidth ? "portrait" : "landscape",
             }),
           }).catch(() => {})
+          if (bundle.stream?.tokenExpiresAt && bundle.stream.tokenExpiresAt - Date.now() < TOKEN_REFRESH_MARGIN_MS) {
+            void refreshStreamToken()
+          }
           return
         }
         if (res.status === 401) {
@@ -165,7 +209,7 @@ export default function TvDisplay() {
       } catch {}
       setLoadError(true)
     }
-  }, [bundleToContent])
+  }, [bundleToContent, refreshStreamToken])
 
   useEffect(() => {
     const stored = localStorage.getItem(SCREEN_KEY)

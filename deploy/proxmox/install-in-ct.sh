@@ -27,10 +27,14 @@ ENV_FILE="/etc/viewlba.env"
 SERVICE_USER="viewlba"
 BUN_VERSION="${BUN_VERSION:-1.4.2}"
 APP_PORT="${APP_PORT:-3000}"
-REALTIME_PORT=3004
+# Puertos CANÓNICOS del motor (deben coincidir con los mini-servicios):
+#   · realtime  : 3003 socket.io (navegadores/TVs) y 3004 API interna (loopback)
+#   · streaming : 1935 RTMP ingest (OBS) · 8000 HTTP-FLV (proxy Next) · 8100 control interno
+REALTIME_PORT=3003
+REALTIME_INTERNAL_PORT=3004
 STREAM_CONTROL_PORT=8100
 RTMP_PORT=1935
-FLV_PORT=8000
+HTTP_FLV_PORT=8000
 
 CHECKOUT=""
 ARTIFACT=""
@@ -116,10 +120,14 @@ ensure_bun() {
       echo "$expected  $tmp/$zip" | sha256sum -c - >/dev/null || die "SHA-256 de bun NO coincide"
       say "SHA-256 de bun verificado"
     else
-      warn "El release no publica checksum para $zip; continúa sin verificación de bun"
+      [[ "${VIEWLBA_ALLOW_UNVERIFIED_BUN:-0}" == "1" ]] \
+        || die "El release de bun no publica checksum para $zip. Verifica el binario a mano o exporta VIEWLBA_ALLOW_UNVERIFIED_BUN=1 (bajo tu responsabilidad)."
+      warn "bun SIN verificación de checksum (VIEWLBA_ALLOW_UNVERIFIED_BUN=1)"
     fi
   else
-    warn "No se pudo descargar SHASUMS256.txt de bun"
+    [[ "${VIEWLBA_ALLOW_UNVERIFIED_BUN:-0}" == "1" ]] \
+      || die "No se pudo descargar SHASUMS256.txt de bun (integridad no verificable). Reintenta o exporta VIEWLBA_ALLOW_UNVERIFIED_BUN=1."
+    warn "bun SIN verificación de checksum (VIEWLBA_ALLOW_UNVERIFIED_BUN=1)"
   fi
   unzip -q -o "$tmp/$zip" -d "$tmp"
   install -m 0755 "$tmp/bun-linux-${arch}/bun" /usr/local/bin/bun
@@ -174,8 +182,9 @@ ensure_env NODE_ENV "production" && ADDED=1
 ensure_env PORT "$APP_PORT" && ADDED=1
 ensure_env HOSTNAME "0.0.0.0" && ADDED=1
 ensure_env REALTIME_PORT "$REALTIME_PORT" && ADDED=1
+ensure_env REALTIME_INTERNAL_PORT "$REALTIME_INTERNAL_PORT" && ADDED=1
 ensure_env RTMP_PORT "$RTMP_PORT" && ADDED=1
-ensure_env FLV_PORT "$FLV_PORT" && ADDED=1
+ensure_env HTTP_FLV_PORT "$HTTP_FLV_PORT" && ADDED=1
 ensure_env STREAM_CONTROL_PORT "$STREAM_CONTROL_PORT" && ADDED=1
 if [[ "$ADDED" == "1" ]]; then say "Secretos generados (no se muestran)"; else say "Entorno existente conservado (secretos intactos)"; fi
 
@@ -327,10 +336,62 @@ if [[ "$HEALTH_OK" != "1" ]]; then
 fi
 say "Aplicación HEALTHY"
 
+# ---------------------------------------------------------------- 10b. health REAL de los mini-servicios
+# El resumen NUNCA debe decir "operativo" si realtime/stream están caídos: son
+# los que reproducen vídeo y propagan los cambios a las TVs.
+step "Verificando mini-servicios (realtime + streaming)"
+
+# Devuelve 0 si el JSON de health cumple el predicado indicado.
+# El parser es BUN (ya instalado en el CT): no se asume python3, jq ni curl+sed.
+json_health_ok() {
+  local url="$1" predicate="$2"
+  for _ in $(seq 1 15); do
+    if curl -fsS --max-time 2 "$url" 2>/dev/null \
+       | "$BUN_BIN" -e "const t = await Bun.stdin.text(); const d = JSON.parse(t || '{}'); if (!($predicate)) process.exit(1);" 2>/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 REALTIME_OK=0
-curl -fsS "http://127.0.0.1:${REALTIME_PORT}/health" >/dev/null 2>&1 && REALTIME_OK=1
+if json_health_ok "http://127.0.0.1:${REALTIME_INTERNAL_PORT}/health" "d.get('ok') is True"; then
+  REALTIME_OK=1
+  say "Realtime OK (socket.io :${REALTIME_PORT} · API interna :${REALTIME_INTERNAL_PORT})"
+else
+  warn "Realtime NO responde en :${REALTIME_INTERNAL_PORT}/health"
+fi
+
 STREAM_OK=0
-curl -fsS "http://127.0.0.1:${STREAM_CONTROL_PORT}/health" >/dev/null 2>&1 && STREAM_OK=1
+STREAM_RTMP=0
+STREAM_FLV=0
+if json_health_ok "http://127.0.0.1:${STREAM_CONTROL_PORT}/health" "d.get('ok') is True"; then
+  STREAM_OK=1
+  json_health_ok "http://127.0.0.1:${STREAM_CONTROL_PORT}/health" "d.get('rtmpListening') is True" && STREAM_RTMP=1
+  json_health_ok "http://127.0.0.1:${STREAM_CONTROL_PORT}/health" "d.get('httpFlvListening') is True" && STREAM_FLV=1
+  say "Streaming OK (RTMP :${RTMP_PORT}=${STREAM_RTMP} · HTTP-FLV :${HTTP_FLV_PORT}=${STREAM_FLV})"
+else
+  warn "Servicio de streaming NO responde en :${STREAM_CONTROL_PORT}/health"
+fi
+
+APP_STATUS="$(curl -fsS --max-time 3 "http://127.0.0.1:${APP_PORT}/api/health" 2>/dev/null \
+  | "$BUN_BIN" -e "const d = JSON.parse((await Bun.stdin.text()) || '{}'); console.log(d.status ?? '?')" 2>/dev/null || echo "?")"
+
+# Timers de backup/limpieza: si no están activos, el sistema se degrada solo.
+TIMERS_OK=1
+for t in viewlba-backup.timer viewlba-maintenance.timer; do
+  systemctl is-active --quiet "$t" || { TIMERS_OK=0; warn "$t no está activo"; }
+done
+[[ "$TIMERS_OK" == "1" ]] && say "Timers de backup y mantenimiento activos"
+
+if [[ "$REALTIME_OK" != "1" || "$STREAM_OK" != "1" || "$TIMERS_OK" != "1" ]]; then
+  echo
+  warn "Diagnóstico de servicios caídos:"
+  systemctl --no-pager --failed || true
+  journalctl -u viewlba-realtime -u viewlba-stream -n 40 --no-pager || true
+  die "Instalación INCOMPLETA: la app está desplegada pero no todos los servicios están sanos (estado ${APP_STATUS}). Corrige el fallo y repite el instalador (es idempotente)."
+fi
 
 # ---------------------------------------------------------------- 11. resumen
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -340,8 +401,9 @@ say "ViewLBA instalado y operativo"
 echo "  Versión:   $(tr -d '[:space:]' < "$APP_DIR/VERSION" 2>/dev/null || echo '?')"
 echo "  Panel:     http://${LAN_IP:-<IP-LAN>}:${APP_PORT}/admin"
 echo "  TV:        http://${LAN_IP:-<IP-LAN>}:${APP_PORT}/?view=tv"
-echo "  Realtime:  ${REALTIME_OK} (ws interno :${REALTIME_PORT})"
-echo "  Streaming: ${STREAM_OK} (RTMP :${RTMP_PORT} · FLV :${FLV_PORT} · control :${STREAM_CONTROL_PORT})"
+echo "  Health:    ${APP_STATUS} (GET /api/health)"
+echo "  Realtime:  OK (socket.io :${REALTIME_PORT} · interno :${REALTIME_INTERNAL_PORT})"
+echo "  Streaming: OK (RTMP :${RTMP_PORT} · HTTP-FLV :${HTTP_FLV_PORT} · control interno :${STREAM_CONTROL_PORT})"
 echo
 echo "  Servicios: systemctl status viewlba-app viewlba-realtime viewlba-stream"
 echo "  Logs:      journalctl -u viewlba-app -f"

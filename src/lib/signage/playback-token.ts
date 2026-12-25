@@ -9,7 +9,8 @@
 import { createHmac, timingSafeEqual } from "crypto"
 import { getEnv } from "@/lib/env"
 
-const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000
+/** Vigencia del token de reproducción (6 h). */
+export const PLAYBACK_TOKEN_TTL_MS = 6 * 60 * 60 * 1000
 
 function secret(): string {
   return getEnv().AUTH_SECRET
@@ -19,7 +20,7 @@ function b64url(input: Buffer | string): string {
   return Buffer.from(input).toString("base64url")
 }
 
-export function signPlaybackToken(sourceId: string, screenId: string, ttlMs = DEFAULT_TTL_MS): string {
+export function signPlaybackToken(sourceId: string, screenId: string, ttlMs = PLAYBACK_TOKEN_TTL_MS): string {
   const exp = Date.now() + ttlMs
   const body = b64url(`${sourceId}.${screenId}.${exp}`)
   const sig = createHmac("sha256", secret()).update(body).digest("base64url")

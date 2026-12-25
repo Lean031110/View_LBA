@@ -3,8 +3,12 @@
  * cuota y decisiones de subida.
  */
 import { describe, it, expect } from "bun:test"
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   detectMediaType,
+  dirSizeBytes,
   extensionMatchesDetected,
   validateUploadBuffer,
   mediaQuotaMB,
@@ -115,5 +119,40 @@ describe("helpers", () => {
     } finally {
       delete process.env.MEDIA_MAX_TOTAL_MB
     }
+  })
+})
+
+describe("dirSizeBytes — cuota REAL del almacenamiento (§9)", () => {
+  it("suma los archivos de TODOS los subdirectorios, no solo de la raíz", async () => {
+    const base = mkdtempSync(join(tmpdir(), "viewlba-quota-"))
+    try {
+      writeFileSync(join(base, "raiz.bin"), Buffer.alloc(1000))
+      mkdirSync(join(base, "2026", "12"), { recursive: true })
+      writeFileSync(join(base, "2026", "12", "video.mp4"), Buffer.alloc(5000))
+      writeFileSync(join(base, "2026", "imagen.png"), Buffer.alloc(2000))
+      // 1000 + 5000 + 2000
+      expect(await dirSizeBytes(base)).toBe(8000)
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  it("no sigue enlaces simbólicos (ni bucles ni lectura fuera del directorio)", async () => {
+    const base = mkdtempSync(join(tmpdir(), "viewlba-quota-link-"))
+    try {
+      const externo = mkdtempSync(join(tmpdir(), "viewlba-quota-out-"))
+      writeFileSync(join(externo, "enorme.bin"), Buffer.alloc(9000))
+      writeFileSync(join(base, "propio.bin"), Buffer.alloc(10))
+      symlinkSync(join(externo, "enorme.bin"), join(base, "enlace.bin"))
+      symlinkSync(base, join(base, "bucle"))
+      expect(await dirSizeBytes(base)).toBe(10)
+      rmSync(externo, { recursive: true, force: true })
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  it("devuelve 0 si el directorio no existe", async () => {
+    expect(await dirSizeBytes(join(tmpdir(), "viewlba-no-existe-xyz"))).toBe(0)
   })
 })

@@ -59,3 +59,34 @@ Next.js + React, Prisma/SQLite, Socket.IO (mini-service realtime), RTMP/HTTP-FLV
 - Push/PR: el `GITHUB_TOKEN` de este entorno es de solo lectura
   (`git push` → 403, API refs → 403). GUARDIAN_GITHUB_TOKEN y
   OH_GIT_CREDENTIAL_* devuelven 401 (caducados).
+
+## Build / instalación (hallazgos 2026-12-24)
+
+- **`NODE_ENV=development` rompe `next build`**: si el shell que invoca el build
+  lo exporta (imágenes Docker, tmux, pm2), Next 16 falla al prerenderizar `/` y
+  `/_global-error` con `TypeError: Cannot read properties of null (reading
+  'useContext')`. `scripts/build.ts` ya fuerza `NODE_ENV=production` para el
+  hijo. Síntoma exacto y reproducible: el mismo árbol compila bien con
+  `NODE_ENV=production bun run build` y falla sin él.
+- **Stack de producción reproducible en local** (equivalente al instalador):
+  ```bash
+  NODE_ENV=production PORT=3100 REALTIME_PORT=3203 STREAM_CONTROL_PORT=8200 \
+  RTMP_PORT=2935 HTTP_FLV_PORT=8201 REALTIME_INTERNAL_PORT=3204 \
+    bash -c 'bun mini-services/realtime-service/index.ts &
+              bun mini-services/stream-service/index.ts &
+              sleep 4; exec bun scripts/start.ts'
+  curl -s localhost:3100/api/health   # → status ok, realtime.ok, stream.ok
+  ```
+  Todos los puertos internos salen de variables de entorno
+  (`src/lib/internal-endpoints.ts`); nada cableado.
+- **Unidades systemd**: son plantillas con `__APP_DIR__`, `__USER__`, etc.
+  `deploy/proxmox/verify-units.sh` las renderiza en un tempdir y corre
+  `systemd-analyze verify` (CI lo ejecuta junto a ShellCheck). Un `ExecStart`
+  inexistente o una ruta no absoluta se detecta antes de tocar el servidor.
+- **E2E Playwright**: requiere `ffmpeg` en PATH (publisher RTMP real del
+  escenario #14). `bunx playwright install chromium` + `bun run test:e2e`
+  (52 tests, `scripts/e2e-setup.ts` resetea `db/e2e.db`).
+- **Integración con servidor real**: `APP_URL=http://127.0.0.1:3000 bun test
+  tests/integration/signage-api.test.ts` — sin servidor esos bloques se OMITEN
+  (37 skips visibles en `bun test`). El seed NO crea usuarios (FASE 18): crea
+  uno con `bun scripts/init-production.ts` o con `src/lib/auth.hashPassword`.

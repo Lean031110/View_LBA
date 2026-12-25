@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { readFile, stat } from "fs/promises"
-import path from "path"
 import { resolveMediaDir } from "@/lib/media"
+import { resolveWithinDir } from "@/lib/safe-path"
 
 // FASE 10/11: serve desde MEDIA_DIR (configurable, fuera del árbol de la app
 // en producción); guardas anti path-traversal; SVG neutralizado (nosniff +
@@ -24,10 +24,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ pat
   try {
     const { path: parts } = await params
     const name = parts.join("/")
-    const MEDIA_DIR = resolveMediaDir()
-    // Guarda anti path-traversal (resolve + prefijo)
-    const resolved = path.resolve(MEDIA_DIR, name)
-    if (!resolved.startsWith(path.resolve(MEDIA_DIR))) {
+    // Guarda anti path-traversal con límite de DIRECTORIO real: resuelve el
+    // path y rechaza lo que salga de MEDIA_DIR, incluidos los symlinks.
+    const resolved = await resolveWithinDir(resolveMediaDir(), name)
+    if (!resolved) {
       return NextResponse.json({ error: "Ruta inválida" }, { status: 400 })
     }
     const info = await stat(resolved).catch(() => null)

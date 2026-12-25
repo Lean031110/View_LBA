@@ -26,15 +26,23 @@ Puertos usados por ViewLBA (todos **LAN**):
 | Puerto | Servicio | Exposición |
 |---|---|---|
 | 3000/tcp | Panel + API + player (Next.js) | LAN (nunca Internet) |
-| 3004/tcp | Realtime (Socket.IO) | **interno** (loopback) |
-| 1935/tcp | Ingesta RTMP (OBS) | LAN |
-| 8000/tcp | HTTP-FLV interno | **interno** (loopback) |
+| 3003/tcp | Realtime Socket.IO (navegadores/TVs) | **LAN** — las TVs se conectan aquí |
+| 1935/tcp | Ingesta RTMP (OBS/ffmpeg) | LAN (o solo las IPs de los PCs que emiten) |
+| 8000/tcp | HTTP-FLV (proxy de vídeo) | **interno** (loopback) |
+| 3004/tcp | API interna del realtime | **interno** (loopback) |
 | 8100/tcp | Control del stream-service | **interno** (loopback) |
 | 22/tcp | SSH del CT | solo administración |
 
-La lista real la determina `/etc/viewlba.env` (`PORT`, `RTMP_PORT`, …). No
-publiques 8000/8100 ni 3004 fuera del CT: el proxy de la app los consume por
-`127.0.0.1`.
+La lista real la determina `/etc/viewlba.env` (`APP_PORT`, `REALTIME_PORT`,
+`RTMP_PORT`, `HTTP_FLV_PORT`, `REALTIME_INTERNAL_PORT`, `STREAM_CONTROL_PORT`).
+Los valores por defecto son los de la tabla y el instalador los escribe si
+faltan; nunca los inventes: consulta el `.env` del servidor.
+
+No publiques 8000/8100 ni 3004 fuera del CT: el proxy de la app los consume por
+`127.0.0.1`. El puerto **3003 sí debe ser alcanzable desde la LAN**, porque el
+navegador de cada TV abre el WebSocket ahí; si lo bloqueas, el panel funciona
+pero las TVs dejan de recibir cambios en tiempo real (siguen refrescando por
+polling cada 10 s).
 
 ---
 
@@ -146,6 +154,29 @@ Abre `http://192.168.1.50:3000/admin` desde cualquier equipo de la LAN.
 Para las TVs: `http://192.168.1.50:3000/?view=tv` (kiosco/pantalla completa).
 El emparejamiento por código de 6 dígitos está en **Pantallas → Nueva pantalla**
 o **Vincular**.
+
+### 4.1 Poner 4 TVs con contenido distinto (receta verificada)
+
+1. **Crear una pantalla por TV**: *Pantallas → Nueva pantalla* (código
+   `TV-001`…`TV-004`, grupo «Salón» / «Entrada» / «Cocina» / «Terraza»).
+2. **Emparejar** cada TV: en el navegador de la TV abre
+   `http://IP:3000/?view=tv`, anota el código de 6 dígitos que muestra y
+   vincúlalo desde el panel. El token de esa pantalla queda en su navegador;
+   no se comparte con las demás.
+3. **Canales** (opcional pero recomendado): crea un canal «Menú Sala» y otro
+   «Promos Barra» en *Canales*. Asigna cada pantalla a un canal.
+4. **Contenido por pantalla**: en *Pantallas → (pantalla) → Configuración*
+   elige tema, layout, playlist y volumen. Ahí mismo puedes asignar una
+   **fuente de vídeo** distinta por pantalla (o dejar que herede la del canal).
+   La precedencia es siempre: **override de pantalla > canal > configuración
+   global**.
+5. **Streaming independiente**: *Streaming → Nueva fuente* crea una fuente RTMP
+   por TV; copia su clave al OBS de esa TV
+   (`rtmp://IP:1935/live/<clave>`, ver `docs/OBS_SETUP.md`). Revocar o rotar la
+   clave de la fuente A no toca la fuente B.
+6. **Comprobación rápida**: `GET /api/admin/screens` devuelve `channelId`,
+   `themeId` y `streamSourceId` distintos por pantalla; en las TVs cada una
+   debe mostrar el tema/vídeo que le asignaste.
 
 ---
 
@@ -263,6 +294,11 @@ volumen LXC gestionado por Proxmox).
 | Backup/restore completo (DB+medios+temas) | PASS |
 | Instalación real en host Proxmox VE | **PENDIENTE** (sin host PVE) |
 | Reinicio del CT y del host PVE | **PENDIENTE** (requiere PVE) |
+| `systemd-analyze verify` de las 7 unidades (renderizadas) | PASS (`deploy/proxmox/verify-units.sh`) |
+| `shellcheck -S warning` de `create-ct.sh`, `install-in-ct.sh`, `verify-units.sh` | PASS |
+| Integración HTTP real: 2 pantallas → fuentes de vídeo distintas, token renovable y revocación 403 | PASS (`tests/integration/signage-api.test.ts`) |
+| E2E Playwright (52 escenarios, incluye publisher RTMP real y 304 por ETag) | PASS |
+| Suite unitaria completa (`bun test`) | PASS (996 pass, 32 skip de integración sin servidor) |
 
 Cuando haya un host PVE, ejecuta el checklist de
 `docs/deploy/PROXMOX_CHECKLIST.md` y registra versión de PVE/Debian, recursos,

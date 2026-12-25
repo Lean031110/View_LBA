@@ -173,6 +173,12 @@ export interface StreamSourcePublic {
   type: string
   /** URL de reproducción SEGURA (proxy same-origin). Nunca incluye la clave. */
   playbackUrl: string | null
+  /**
+   * Vencimiento (epoch ms) del token embebido en `playbackUrl`. El player pide
+   * uno nuevo a /api/screen/stream-token antes de que caduque: la URL puede
+   * cambiar sin que cambie la VERSIÓN del bundle (ETag estable).
+   */
+  tokenExpiresAt: number | null
   hlsUrl: string | null
   fallbackType: string
   fallbackMessage: string | null

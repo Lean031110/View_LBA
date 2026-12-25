@@ -3,8 +3,7 @@
  * Los cambios de contenido se propagan a las pantallas TV en tiempo real.
  */
 import { getEnv } from "@/lib/env"
-
-const INTERNAL_URL = "http://127.0.0.1:3004/broadcast"
+import { realtimeInternalUrl } from "@/lib/internal-endpoints"
 
 function internalToken(): string {
   return getEnv().REALTIME_TOKEN
@@ -18,7 +17,7 @@ export async function broadcast(
   screenCodes?: string[]
 ): Promise<void> {
   try {
-    await fetch(INTERNAL_URL, {
+    await fetch(realtimeInternalUrl("/broadcast"), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-internal-token": internalToken() },
       body: JSON.stringify({ event, payload, target, screenCode, screenCodes }),
@@ -56,7 +55,7 @@ async function emitToPairingRoomOnce(
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; clients: number }> {
   try {
-    const res = await fetch(INTERNAL_URL, {
+    const res = await fetch(realtimeInternalUrl("/broadcast"), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-internal-token": internalToken() },
       body: JSON.stringify({ event, payload, room: `pair:${pairCode}` }),
