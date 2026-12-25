@@ -1,0 +1,15 @@
+[Unit]
+Description=ViewLBA - Mantenimiento (integridad de medios + limpieza de logs)
+Documentation=file:__APP_DIR__/docs/deploy/PROXMOX_LXC.md
+After=viewlba-app.service
+
+[Service]
+Type=oneshot
+User=__USER__
+Group=__USER__
+WorkingDirectory=__APP_DIR__
+EnvironmentFile=__ENV_FILE__
+ExecStart=__BUN_BIN__ __APP_DIR__/scripts/media-gc.ts
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=viewlba-maintenance

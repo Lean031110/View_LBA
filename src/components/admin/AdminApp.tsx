@@ -6,7 +6,7 @@ import { type Socket } from "socket.io-client"
 import { connectSocket } from "@/lib/client-socket"
 import {
   LayoutDashboard, Radio, Tag, ChefHat, Clock, Share2, Newspaper, Image as ImageIcon,
-  Volume2, MonitorPlay, Palette, Users, ScrollText, LogOut, ExternalLink, ShieldCheck, Lock, AlertTriangle,
+  Volume2, MonitorPlay, Palette, Users, ScrollText, LogOut, ExternalLink, ShieldCheck, Lock, AlertTriangle, ListVideo,
 } from "lucide-react"
 import LoginScreen from "./LoginScreen"
 import Dashboard from "./sections/Dashboard"
@@ -21,6 +21,7 @@ import AudioSection from "./sections/AudioSection"
 import ScreensSection from "./sections/ScreensSection"
 import AppearanceSection from "./sections/AppearanceSection"
 import ThemesSection from "./sections/ThemesSection"
+import ContentSection from "./sections/ContentSection"
 import UsersSection from "./sections/UsersSection"
 import LogsSection from "./sections/LogsSection"
 import LicenseSection from "./sections/LicenseSection"
@@ -56,6 +57,9 @@ const SECTIONS = [
   { id: "branding", label: "Logotipo", icon: ImageIcon, roles: ["ADMIN", "OPERATOR"] },
   { id: "audio", label: "Audio", icon: Volume2, roles: ["ADMIN", "OPERATOR"] },
   { id: "screens", label: "Pantallas", icon: MonitorPlay, roles: ["ADMIN", "OPERATOR", "VIEWER"] },
+  // MULTIPANTALLA (v3.3): canales, biblioteca, playlists, layouts,
+  // programación, fuentes de vídeo y emergencia.
+  { id: "content", label: "Contenido", icon: ListVideo, roles: ["ADMIN", "OPERATOR", "VIEWER"] },
   { id: "appearance", label: "Apariencia", icon: Palette, roles: ["ADMIN", "OPERATOR"] },
   // v3.1 THEMES: gestor de temas de pantalla (gated themes.custom — el
   // tema ACTIVO se sigue mostrando en TV; aquí se gestiona importar/aplicar)
@@ -191,6 +195,7 @@ export default function AdminApp() {
     branding: BrandingSection,
     audio: AudioSection,
     screens: ScreensSection,
+    content: ContentSection,
     appearance: AppearanceSection,
     themes: ThemesSection,
     users: UsersSection,

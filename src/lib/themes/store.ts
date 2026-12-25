@@ -341,12 +341,14 @@ export async function deleteTheme(themeId: string): Promise<DeleteResult> {
 // ---------------------------------------------------------------------------
 
 /**
- * Resuelve el tema PÚBLICO activo. Regla §14: si el tema activo falta, su
- * fila fue borrada o su spec en disco está corrupto → DEFAULT (la TV NUNCA
- * se queda sin tema). La caída es silenciosa y registrada por el llamador.
+ * Resuelve un tema PÚBLICO por id (integrado o importado). Regla §14: si el
+ * tema falta, su fila fue borrada o su spec en disco está corrupto → DEFAULT
+ * (la TV NUNCA se queda sin tema). La caída es silenciosa y registrada por el
+ * llamador. Se usa tanto para el tema global como para el tema POR CANAL o
+ * POR PANTALLA (multipantalla v3.3).
  */
-export async function resolveActiveTheme(): Promise<PublicTheme> {
-  const active = await activeThemeIdRaw()
+export async function resolveThemeById(themeId: string | null | undefined): Promise<PublicTheme> {
+  const active = (themeId ?? "").trim() || "default"
 
   if (active === "default") {
     const d = findBuiltin("default")!
@@ -379,6 +381,13 @@ export async function resolveActiveTheme(): Promise<PublicTheme> {
   // FALLO → Default (nunca sin tema)
   const d = findBuiltin("default")!
   return { id: "default", name: d.manifest.name, version: d.manifest.version, spec: d.spec, backgroundImageUrl: null, isDefault: true }
+}
+
+/**
+ * Resuelve el tema PÚBLICO activo (Settings.activeThemeId).
+ */
+export async function resolveActiveTheme(): Promise<PublicTheme> {
+  return resolveThemeById(await activeThemeIdRaw())
 }
 
 // ---------------------------------------------------------------------------

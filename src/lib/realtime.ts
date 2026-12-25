@@ -14,13 +14,14 @@ export async function broadcast(
   event: string,
   payload: Record<string, unknown> = {},
   target: "screens" | "admins" | "all" = "screens",
-  screenCode?: string
+  screenCode?: string,
+  screenCodes?: string[]
 ): Promise<void> {
   try {
     await fetch(INTERNAL_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-internal-token": internalToken() },
-      body: JSON.stringify({ event, payload, target, screenCode }),
+      body: JSON.stringify({ event, payload, target, screenCode, screenCodes }),
       signal: AbortSignal.timeout(3000),
     })
   } catch {
@@ -32,6 +33,15 @@ export async function broadcast(
 /** Notifica a las pantallas que recarguen una sección de contenido */
 export function notifyContentUpdate(section: string) {
   return broadcast("content:update", { section, ts: Date.now() }, "screens")
+}
+
+/**
+ * Notifica SOLO a las pantallas indicadas (por código). El conjunto lo calcula
+ * el servidor desde la DB (canal/grupo/pantalla) — nunca el cliente.
+ */
+export function notifyScreensUpdate(screenCodes: string[], section: string) {
+  if (screenCodes.length === 0) return Promise.resolve()
+  return broadcast("content:update", { section, ts: Date.now() }, "screens", undefined, screenCodes)
 }
 
 /**

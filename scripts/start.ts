@@ -29,6 +29,18 @@ if (!existsSync(SERVER)) {
 }
 
 process.env.NODE_ENV ||= "production"
+
+// Datos PERSISTENTES fuera del artefacto reemplazable: el standalone hace
+// process.chdir(.next/standalone), así que sin rutas absolutas la DB y los
+// medios vivirían dentro del build y se perderían en cada actualización.
+// Escucha en todas las interfaces (producto LAN): sin esto Next usa el
+// hostname del contenedor y las TVs no alcanzan el panel.
+process.env.HOSTNAME = process.env.VIEWLBA_HOST ?? "0.0.0.0"
+process.env.DATABASE_URL ||= `file:${join(ROOT, "db", "dev.db")}`
+process.env.MEDIA_DIR ||= join(ROOT, "upload")
+process.env.BACKUP_DIR ||= join(ROOT, "backups")
+process.env.LOG_DIR ||= join(ROOT, "logs")
+
 const env = { ...process.env, NODE_ENV: process.env.NODE_ENV, PORT: process.env.PORT ?? "3000" }
 
 const child = spawn(process.execPath, [SERVER], { env, stdio: "inherit", cwd: ROOT })

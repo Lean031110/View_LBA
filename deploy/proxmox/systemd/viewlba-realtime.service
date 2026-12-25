@@ -1,0 +1,37 @@
+[Unit]
+Description=ViewLBA - Servicio realtime (Socket.IO: pantallas + panel)
+Documentation=file:__APP_DIR__/docs/deploy/PROXMOX_LXC.md
+After=network-online.target viewlba-app.service
+Wants=network-online.target
+PartOf=viewlba-app.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=__USER__
+Group=__USER__
+WorkingDirectory=__APP_DIR__
+EnvironmentFile=__ENV_FILE__
+Environment=NODE_ENV=production
+ExecStart=__BUN_BIN__ __APP_DIR__/mini-services/realtime-service/index.ts
+Restart=always
+RestartSec=3
+MemoryMax=384M
+LimitNOFILE=16384
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=__DATA_DIR__ __LOG_DIR__
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=viewlba-realtime
+
+[Install]
+WantedBy=multi-user.target

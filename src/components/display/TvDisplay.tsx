@@ -18,6 +18,9 @@ import NewsTicker from "./NewsTicker"
 import ScreenPicker from "./ScreenPicker"
 import TrialWatermark from "./TrialWatermark"
 import ThemeBackground from "./ThemeBackground"
+import LayoutRenderer from "./LayoutRenderer"
+import EmergencyOverlay from "./EmergencyOverlay"
+import type { ScreenBundle } from "@/lib/signage/types"
 import { WifiOff } from "lucide-react"
 
 const SCREEN_KEY = "signage.screenCode"
@@ -31,6 +34,10 @@ const SCREEN_TOKEN_KEY = "signage.screenToken" // token de pairing (FASE 5/32)
  */
 export default function TvDisplay() {
   const [content, setContent] = useState<ContentBundle | null>(null)
+  // MULTIPANTALLA (v3.3): publicación EFECTIVA de ESTA pantalla (canal/tema/
+  // layout/playlist/fuente de vídeo/programación/emergencia). Null = sin
+  // emparejar → se usa el bundle global histórico (/api/content).
+  const [screenBundle, setScreenBundle] = useState<ScreenBundle | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [backendOnline, setBackendOnline] = useState(true)
   const [staleContent, setStaleContent] = useState(false) // FASE 34: mostrando último contenido conocido
@@ -52,32 +59,103 @@ export default function TvDisplay() {
   // si el servidor no responde (LAN caída tras recarga/reinicio de la TV),
   // se muestra ese último contenido conocido en lugar de una pantalla vacía.
   const CONTENT_KEY = "signage.lastContent"
+  const BUNDLE_KEY = "signage.lastBundle"
   const CONTENT_TTL_MS = 24 * 60 * 60 * 1000 // 24h: contenido claramente obsoleto tras un día
 
+  /** Convierte la publicación por pantalla al formato de render histórico. */
+  const bundleToContent = useCallback((b: ScreenBundle): ContentBundle => {
+    return {
+      settings: b.settings,
+      theme: b.theme,
+      promotions: b.content.promotions as ContentBundle["promotions"],
+      dishes: b.content.dishes as ContentBundle["dishes"],
+      schedules: b.content.schedules as ContentBundle["schedules"],
+      socials: b.content.socials as ContentBundle["socials"],
+      ticker: b.content.ticker as ContentBundle["ticker"],
+      screens: [{ code: b.screen.code, name: b.screen.name, location: b.screen.location, audioDeviceId: null }],
+      license: b.license,
+      serverTime: b.serverTime,
+    }
+  }, [])
+
   const fetchContent = useCallback(async () => {
+    const token = localStorage.getItem(SCREEN_TOKEN_KEY)
+    const code = localStorage.getItem(SCREEN_KEY) ?? ""
     try {
-      // FASE 37: sin cache:"no-store" → el HTTP cache revalida con ETag
-      // (304 barato cuando el contenido no cambió desde el último evento)
+      // 1) Pantalla emparejada → publicación EFECTIVA autenticada por token.
+      if (token) {
+        const res = await fetch("/api/screen/config", {
+          headers: { "x-screen-token": token, "x-screen-code": code },
+        })
+        if (res.ok) {
+          const bundle = (await res.json()) as ScreenBundle
+          setScreenBundle(bundle)
+          const data = bundleToContent(bundle)
+          setContent(data)
+          setLoadError(false)
+          setBackendOnline(true)
+          setStaleContent(false)
+          failCountRef.current = 0
+          try {
+            localStorage.setItem(CONTENT_KEY, JSON.stringify({ ts: Date.now(), data }))
+            localStorage.setItem(BUNDLE_KEY, JSON.stringify({ ts: Date.now(), bundle }))
+          } catch {}
+          // Reporte de capacidades (resolución/versión/orientación) — best-effort
+          void fetch("/api/screen/config", {
+            method: "POST",
+            headers: { "x-screen-token": token, "x-screen-code": code, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              resolution: `${window.screen.width}x${window.screen.height}`,
+              playerVersion: "3.3.0",
+              orientation: window.innerHeight > window.innerWidth ? "portrait" : "landscape",
+            }),
+          }).catch(() => {})
+          return
+        }
+        if (res.status === 401) {
+          // Token inválido/revocado → perder identidad y ofrecer re-vinculación
+          localStorage.removeItem(SCREEN_TOKEN_KEY)
+          localStorage.removeItem(SCREEN_KEY)
+          setScreenBundle(null)
+          setScreenCode(null)
+          setShowPicker(true)
+        }
+      }
+
+      // 2) Sin identidad verificada → bundle global histórico (compatibilidad).
+      // FASE 37: sin cache:"no-store" → el HTTP cache revalida con ETag.
       const res = await fetch("/api/content")
       if (!res.ok) throw new Error()
       const data = (await res.json()) as ContentBundle
+      setScreenBundle(null)
       setContent(data)
       setLoadError(false)
       setBackendOnline(true)
       setStaleContent(false)
       failCountRef.current = 0
-      // persistir el último válido (best-effort; quota excepcional → ignorar)
       try {
         localStorage.setItem(CONTENT_KEY, JSON.stringify({ ts: Date.now(), data }))
       } catch {}
     } catch {
-      // offline: ¿tenemos último contenido conocido aún fresco?
+      // offline: último bundle/contenido válido (la TV nunca se queda en negro)
       try {
+        const rawBundle = localStorage.getItem(BUNDLE_KEY)
+        if (rawBundle) {
+          const { ts, bundle } = JSON.parse(rawBundle) as { ts: number; bundle: ScreenBundle }
+          if (Date.now() - ts < CONTENT_TTL_MS && bundle) {
+            setScreenBundle((prev) => prev ?? bundle)
+            setContent((prev) => prev ?? bundleToContent(bundle))
+            setStaleContent(true)
+            setBackendOnline(false)
+            setLoadError(false)
+            return
+          }
+        }
         const raw = localStorage.getItem(CONTENT_KEY)
         if (raw) {
           const { ts, data } = JSON.parse(raw) as { ts: number; data: ContentBundle }
           if (Date.now() - ts < CONTENT_TTL_MS && data) {
-            setContent((prev) => prev ?? data) // no pisar contenido en memoria más nuevo
+            setContent((prev) => prev ?? data)
             setStaleContent(true)
             setBackendOnline(false)
             setLoadError(false)
@@ -87,7 +165,7 @@ export default function TvDisplay() {
       } catch {}
       setLoadError(true)
     }
-  }, [])
+  }, [bundleToContent])
 
   useEffect(() => {
     const stored = localStorage.getItem(SCREEN_KEY)
@@ -490,6 +568,24 @@ export default function TvDisplay() {
       {/* ====== FONDO DEL TEMA (v3.1 — capa declarativa del motor) ====== */}
       <ThemeBackground theme={theme} animationsEnabled={s?.animationsEnabled ?? true} />
 
+      {/* ====== LAYOUT PUBLICADO (multipantalla): composición por zonas ====== */}
+      {screenBundle?.layout ? (
+        <div className="flex-1 min-h-0 px-[1vw] py-[1vh]">
+          <LayoutRenderer
+            bundle={screenBundle}
+            settings={s!}
+            promotions={activePromos as unknown as ScreenBundle["content"]["promotions"]}
+            dishes={dishes as unknown as ScreenBundle["content"]["dishes"]}
+            schedules={content.schedules as unknown as ScreenBundle["content"]["schedules"]}
+            socials={content.socials as unknown as ScreenBundle["content"]["socials"]}
+            ticker={tickerTexts}
+            audioConfig={audioConfig}
+            serverLive={serverLive}
+            onMetrics={onMetrics}
+          />
+        </div>
+      ) : (
+      <>
       {/* ====== CABECERA: Fecha/Hora · Horario del día · Logo ====== */}
       <header
         className="flex items-center justify-between gap-[2vw] px-[1.6vw] border-b border-white/8"
@@ -564,8 +660,14 @@ export default function TvDisplay() {
         />
       )}
 
+      </>
+      )}
+
       {/* ====== WATERMARK DE LICENCIA (trial / estados limitados) ====== */}
       <TrialWatermark visible={content.license?.watermark ?? false} lines={content.license?.watermarkLines ?? null} />
+
+      {/* ====== EMERGENCIA (solo en el alcance seleccionado por el servidor) ====== */}
+      <EmergencyOverlay emergency={screenBundle?.emergency ?? null} />
 
       {/* ====== OVERLAYS ====== */}
       {showPicker && (

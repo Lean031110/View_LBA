@@ -54,6 +54,7 @@ export {
   activateTheme,
   deleteTheme,
   resolveActiveTheme,
+  resolveThemeById,
   readThemeAsset,
   resolveThemeDir,
   countImportedThemes,

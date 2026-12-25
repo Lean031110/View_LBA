@@ -72,10 +72,21 @@ const CONTROL_PORT = 8100 // interno, solo localhost
 
 const log = (...a: unknown[]) => console.log(`[stream-service ${new Date().toISOString().slice(11, 19)}]`, ...a)
 
-// ---------- Lectura de la clave de transmisión desde SQLite ----------
+// ---------- Lectura de claves desde SQLite (multipantalla v3.3) ----------
+// Cada StreamSource tiene SU PROPIA app + clave. Se mantiene además la clave
+// GLOBAL histórica (Settings.streamKey) para no romper una instalación previa.
 let dbHandle: Database | null = null
+let dbWrite: Database | null = null
 let currentKey: string | null = null
 let currentApp = "live"
+
+interface SourceRow {
+  id: string
+  name: string
+  app: string
+  key: string
+}
+let sources: SourceRow[] = []
 
 function openDb(): Database | null {
   try {
@@ -83,6 +94,18 @@ function openDb(): Database | null {
     return dbHandle
   } catch (e) {
     log("⚠ No se pudo abrir SQLite:", (e as Error).message)
+    return null
+  }
+}
+
+/** Handle de ESCRITURA (solo lastPublishedAt). Nunca guarda claves nuevas. */
+function openWriteDb(): Database | null {
+  try {
+    dbWrite = new Database(DB_PATH, { readwrite: true })
+    dbWrite.exec("PRAGMA busy_timeout = 3000")
+    return dbWrite
+  } catch {
+    dbWrite = null
     return null
   }
 }
@@ -98,10 +121,24 @@ function refreshStreamConfig() {
       const newKey = row.streamKey?.trim() || null
       if (newKey !== currentKey) {
         currentKey = newKey
-        log(newKey ? `🔑 Clave de transmisión actualizada (${newKey.slice(0, 4)}****)` : "⚠ Sin clave configurada — publicaciones rechazadas")
+        log(newKey ? `🔑 Clave global actualizada (${newKey.slice(0, 4)}****)` : "⚠ Sin clave global (solo fuentes por pantalla)")
       }
       currentApp = row.rtmpApp || "live"
     }
+
+    const rows = db
+      .query(
+        "SELECT id, name, app, streamKey FROM StreamSource WHERE active = 1 AND type = 'rtmp_local' AND streamKey IS NOT NULL AND streamKey <> ''"
+      )
+      .all() as Array<{ id: string; name: string; app: string; streamKey: string }>
+    const next = rows.map((r) => ({ id: r.id, name: r.name, app: r.app || "live", key: r.streamKey }))
+    const before = new Map(sources.map((s) => [s.id, s.key]))
+    for (const s of next) {
+      if (!before.has(s.id)) log(`🎬 Fuente «${s.name}» disponible (${s.app}/${s.key.slice(0, 4)}****)`)
+      else if (before.get(s.id) !== s.key) log(`🔑 Fuente «${s.name}»: clave rotada`)
+    }
+    for (const old of sources) if (!next.some((s) => s.id === old.id)) log(`🎬 Fuente «${old.name}» retirada`)
+    sources = next
   } catch {
     // La BD puede estar momentáneamente bloqueada (migración) → conservar último valor
     try {
@@ -110,6 +147,15 @@ function refreshStreamConfig() {
     dbHandle = null
   }
 }
+
+function findSource(app: string, name: string): SourceRow | null {
+  return sources.find((s) => s.app === app && s.key === name) ?? null
+}
+
+function isLegacyKey(app: string, name: string): boolean {
+  return Boolean(currentKey) && app === currentApp && name === currentKey
+}
+
 refreshStreamConfig()
 setInterval(refreshStreamConfig, 2000).unref()
 
@@ -134,6 +180,78 @@ const playSessions = new Set<string>()
 let graceTimer: ReturnType<typeof setTimeout> | null = null
 let lastViewersBroadcast = 0
 
+// ---- Estado POR FUENTE (aislamiento: una fuente caída no afecta a las demás)
+interface SourceState {
+  live: boolean
+  since: number | null
+  sessionId: string | null
+  publisherIp: string | null
+  viewers: number
+  playSessions: Set<string>
+  lastPacketAt: number | null
+  lastBytes: number
+  lastBytesAt: number | null
+  bitrateKbps: number | null
+  resolution: string | null
+  graceTimer: ReturnType<typeof setTimeout> | null
+}
+const sourceStates = new Map<string, SourceState>()
+
+function stateFor(id: string): SourceState {
+  let st = sourceStates.get(id)
+  if (!st) {
+    st = {
+      live: false,
+      since: null,
+      sessionId: null,
+      publisherIp: null,
+      viewers: 0,
+      playSessions: new Set(),
+      lastPacketAt: null,
+      lastBytes: 0,
+      lastBytesAt: null,
+      bitrateKbps: null,
+      resolution: null,
+      graceTimer: null,
+    }
+    sourceStates.set(id, st)
+  }
+  return st
+}
+
+function sourceSnapshot() {
+  return sources.map((s) => {
+    const st = stateFor(s.id)
+    return {
+      id: s.id,
+      name: s.name,
+      app: s.app,
+      type: "rtmp_local",
+      live: st.live,
+      since: st.since,
+      viewers: st.viewers,
+      publisherIp: st.publisherIp,
+      lastPacketAt: st.lastPacketAt,
+      bitrateKbps: st.bitrateKbps,
+      resolution: st.resolution,
+      uptimeSec: st.live && st.since ? Math.floor((Date.now() - st.since) / 1000) : 0,
+    }
+  })
+}
+
+function markPublished(id: string) {
+  try {
+    const db = dbWrite ?? openWriteDb()
+    if (!db) return
+    db.query("UPDATE StreamSource SET lastPublishedAt = ? WHERE id = ?").run(new Date().toISOString(), id)
+  } catch {
+    try {
+      dbWrite?.close()
+    } catch {}
+    dbWrite = null
+  }
+}
+
 // ---------- Difusión de estado al realtime-service (TVs + admins) ----------
 async function broadcastStream() {
   const payload = {
@@ -142,6 +260,8 @@ async function broadcastStream() {
     since: state.since,
     viewers: state.viewers,
     publisherIp: state.publisherIp,
+    // MULTIPANTALLA: estado de CADA fuente (sin claves)
+    sources: sourceSnapshot(),
     serverUptimeSec: Math.floor((Date.now() - state.startedAt) / 1000),
     ts: Date.now(),
   }
@@ -188,18 +308,47 @@ const controlServer = createServer(async (req: IncomingMessage, res: ServerRespo
     // prePublish: aquí se decide si OBS puede publicar.
     // Responder ≠200 → node-media-server cierra la sesión (rechazo limpio).
     if (action === "prePublish") {
-      const valid = Boolean(currentKey) && app === currentApp && name === currentKey
+      // MULTIPANTALLA: se acepta si coincide con CUALQUIER fuente activa o con
+      // la clave global histórica. Una clave de otra fuente NO sirve aquí.
+      const src = findSource(app, name)
+      const valid = Boolean(src) || isLegacyKey(app, name)
       if (!valid) {
         log(`⛔ Publicación RECHAZADA desde ${ip || "?"} · ${app}/${name ? name.slice(0, 4) + "****" : "(sin nombre)"} · clave incorrecta`)
         res.writeHead(403, { "Content-Type": "application/json" })
         return res.end(JSON.stringify({ ok: false, reason: "invalid-stream-key" }))
       }
       res.writeHead(200, { "Content-Type": "application/json" })
-      return res.end(JSON.stringify({ ok: true }))
+      return res.end(JSON.stringify({ ok: true, sourceId: src?.id ?? null }))
     }
 
     if (action === "postPublish") {
-      // Segundo publicador sobre la misma ruta → NMS lo rechaza ("already has a publisher")
+      const src = findSource(app, name)
+      if (src) {
+        const st = stateFor(src.id)
+        // Segundo publicador sobre la MISMA fuente → se ignora (NMS ya lo corta)
+        if (st.live && st.sessionId && st.sessionId !== id) {
+          res.writeHead(200)
+          return res.end("ok")
+        }
+        if (st.graceTimer) {
+          clearTimeout(st.graceTimer)
+          st.graceTimer = null
+        }
+        st.live = true
+        st.since = Number(data.createtime) || Date.now()
+        st.sessionId = id
+        st.publisherIp = ip || null
+        st.lastPacketAt = Date.now()
+        st.lastBytes = Number(data.inbytes) || 0
+        st.lastBytesAt = Date.now()
+        log(`▶ FUENTE EN VIVO «${src.name}» — ${ip || "?"} · ${app}/${src.key.slice(0, 4)}****`)
+        markPublished(src.id)
+        broadcastStream()
+        res.writeHead(200)
+        return res.end("ok")
+      }
+
+      // --- Clave global histórica (compatibilidad con instalaciones previas) ---
       if (state.live && state.sessionId && state.sessionId !== id) {
         res.writeHead(200)
         return res.end("ok")
@@ -212,13 +361,35 @@ const controlServer = createServer(async (req: IncomingMessage, res: ServerRespo
       state.since = Number(data.createtime) || Date.now()
       state.sessionId = id
       state.publisherIp = ip || null
-      log(`▶ EN VIVO — publicador ${ip || "?"} · sesión ${id} · ${app}/${currentKey?.slice(0, 4)}****`)
+      log(`▶ EN VIVO (clave global) — publicador ${ip || "?"} · sesión ${id} · ${app}/${currentKey?.slice(0, 4)}****`)
       broadcastStream()
       res.writeHead(200)
       return res.end("ok")
     }
 
     if (action === "donePublish") {
+      const src = findSource(app, name)
+      if (src) {
+        const st = stateFor(src.id)
+        if (st.sessionId === id || st.live) {
+          const inBytes = Number(data.inbytes) || 0
+          const durationMs = st.since ? Math.max(1, Date.now() - st.since) : 0
+          if (durationMs > 1000 && inBytes > 0) st.bitrateKbps = Math.round((inBytes * 8) / durationMs)
+          // Gracia breve: OBS puede reconectar en segundos (reanudación)
+          if (st.graceTimer) clearTimeout(st.graceTimer)
+          st.graceTimer = setTimeout(() => {
+            st.live = false
+            st.since = null
+            st.sessionId = null
+            st.publisherIp = null
+            log(`■ Fuente «${src.name}» finalizada — esperando OBS`)
+            broadcastStream()
+          }, 2500)
+        }
+        res.writeHead(200)
+        return res.end("ok")
+      }
+
       if (state.sessionId === id || state.live) {
         state.lastSession = {
           startedAt: state.since,
@@ -227,7 +398,6 @@ const controlServer = createServer(async (req: IncomingMessage, res: ServerRespo
           inBytes: Number(data.inbytes) || 0,
           outBytes: Number(data.outbytes) || 0,
         }
-        // Gracia breve: OBS puede reconectar en segundos (reanudación)
         if (graceTimer) clearTimeout(graceTimer)
         graceTimer = setTimeout(() => {
           state.live = false
@@ -243,15 +413,29 @@ const controlServer = createServer(async (req: IncomingMessage, res: ServerRespo
     }
 
     if (action === "postPlay") {
-      if (id) playSessions.add(id)
-      state.viewers = playSessions.size
+      const src = findSource(app, name)
+      if (src) {
+        const st = stateFor(src.id)
+        if (id) st.playSessions.add(id)
+        st.viewers = st.playSessions.size
+      } else {
+        if (id) playSessions.add(id)
+        state.viewers = playSessions.size
+      }
       broadcastViewersThrottled()
       res.writeHead(200)
       return res.end("ok")
     }
     if (action === "donePlay") {
-      playSessions.delete(id)
-      state.viewers = playSessions.size
+      const src = findSource(app, name)
+      if (src) {
+        const st = stateFor(src.id)
+        st.playSessions.delete(id)
+        st.viewers = st.playSessions.size
+      } else {
+        playSessions.delete(id)
+        state.viewers = playSessions.size
+      }
       broadcastViewersThrottled()
       res.writeHead(200)
       return res.end("ok")
@@ -274,6 +458,8 @@ const controlServer = createServer(async (req: IncomingMessage, res: ServerRespo
         publisherIp: state.publisherIp,
         lastSession: state.lastSession,
         hasKey: Boolean(currentKey),
+        // Estado POR FUENTE (multipantalla). Nunca incluye claves.
+        sources: sourceSnapshot(),
         rtmp: { port: RTMP_PORT, app: currentApp },
         httpFlv: { port: HTTP_FLV_PORT },
         uptimeSec: Math.floor((Date.now() - state.startedAt) / 1000),
@@ -339,7 +525,9 @@ function tcpListenerAlive(port: number): Promise<boolean> {
 // Doble capa de validación (defense in depth): si el hook notify fallara,
 // este listener también corta publicaciones con clave incorrecta.
 nms.on("prePublish", (session) => {
-  if (!currentKey || session.streamApp !== currentApp || session.streamName !== currentKey) {
+  const app = String(session.streamApp || "")
+  const name = String(session.streamName || "")
+  if (!findSource(app, name) && !isLegacyKey(app, name)) {
     log(`⛔ [evento] Publicación rechazada: ${session.streamPath} desde ${session.ip}`)
     try {
       session.close()
@@ -347,7 +535,13 @@ nms.on("prePublish", (session) => {
   }
 })
 nms.on("postPublish", (session) => {
-  log(`✅ [evento] Publicación aceptada · ${session.protocol} · ${session.ip} · codec=${session.videoCodec} ${session.videoWidth}×${session.videoHeight}`)
+  const src = findSource(String(session.streamApp || ""), String(session.streamName || ""))
+  if (src) {
+    const st = stateFor(src.id)
+    if (session.videoWidth && session.videoHeight) st.resolution = `${session.videoWidth}x${session.videoHeight}`
+    st.lastPacketAt = Date.now()
+  }
+  log(`✅ [evento] Publicación aceptada${src ? ` («${src.name}»)` : ""} · ${session.protocol} · ${session.ip} · codec=${session.videoCodec} ${session.videoWidth}×${session.videoHeight}`)
 })
 nms.on("donePublish", () => log("✅ [evento] Publicador desconectado"))
 
