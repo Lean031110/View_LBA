@@ -19,7 +19,15 @@ const ROOT = resolve(import.meta.dir, "..")
 // `bun x` (no "bunx"/"bunx.cmd"): bun.exe es un ejecutable REAL multi-OS;
 // "bunx.cmd" NO se puede lanzar con spawnSync en Windows sin shell, y el
 // runtime incluido del installer solo lleva bun.exe (+ bunx.exe copia).
-const res = spawnSync("bun", ["x", "next", "build"], { cwd: ROOT, stdio: "inherit", env: { ...process.env } })
+// NODE_ENV=production SIEMPRE: si el shell que invoca el build lo tiene en
+// `development` (imágenes Docker, tmux, pm2, CI mal configurado), Next genera
+// un prerender roto — falla con "Cannot read properties of null (reading
+// 'useContext')" al prerenderizar `/` y `/_global-error`.
+const res = spawnSync("bun", ["x", "next", "build"], {
+  cwd: ROOT,
+  stdio: "inherit",
+  env: { ...process.env, NODE_ENV: "production" },
+})
 if (res.status !== 0) {
   console.error("✗ next build falló (código", res.status ?? "señal", ")")
   if (res.error) console.error("  error de spawn:", res.error.message)
@@ -68,6 +76,12 @@ cpSync(staticDir, targetStatic, { recursive: true })
 const targetPublic = join(standalone, "public")
 rmSync(targetPublic, { recursive: true, force: true })
 cpSync(publicDir, targetPublic, { recursive: true })
+
+// Datos/secretos NUNCA dentro del artefacto: Next puede arrastrarlos al
+// standalone y se perderían (o filtrarían) en cada despliegue.
+for (const dir of ["db", "upload", "backups", "logs", "tmp", ".git", ".env"]) {
+  rmSync(join(standalone, dir), { recursive: true, force: true })
+}
 
 console.log("✓ Build standalone completo (portable): .next/standalone")
 console.log("  Arranque: bun scripts/start.ts  (NODE_ENV=production, PORT configurable)")

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { access, mkdir, constants } from "fs/promises"
 import { db } from "@/lib/db"
 import { resolveMediaDir, dirSizeBytes, mediaQuotaMB } from "@/lib/media"
+import { realtimeInternalUrl, streamControlUrl } from "@/lib/internal-endpoints"
 
 export const dynamic = "force-dynamic"
 
@@ -23,8 +24,8 @@ export const dynamic = "force-dynamic"
  *
  * Consumidores: watchdog de la TV (30s), supervisors, CI/deploy (wait-for-ready).
  */
-const REALTIME_HEALTH = process.env.REALTIME_HEALTH_URL ?? "http://127.0.0.1:3004/health"
-const STREAM_HEALTH = process.env.STREAM_HEALTH_URL ?? "http://127.0.0.1:8100/health"
+const REALTIME_HEALTH = process.env.REALTIME_HEALTH_URL ?? realtimeInternalUrl("/health")
+const STREAM_HEALTH = process.env.STREAM_HEALTH_URL ?? streamControlUrl("/health")
 const PROBE_TIMEOUT_MS = 1500
 
 // Tamaño del directorio de medios CACHEADO (TTL 60s): recorrer cientos de
@@ -55,12 +56,22 @@ async function checkDatabase(): Promise<boolean> {
   return r !== null
 }
 
-async function checkService(url: string): Promise<boolean> {
+interface ServiceProbe {
+  ok: boolean
+  detail?: Record<string, unknown>
+}
+
+/**
+ * Sonda de un mini-servicio. Devuelve también el detalle PUBLICABLE (puertos y
+ * flags, nunca claves) para que el health del panel no sea un simple booleano.
+ */
+async function checkService(url: string): Promise<ServiceProbe> {
   try {
     const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
-    return res.ok
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null
+    return { ok: res.ok, detail: body ?? undefined }
   } catch {
-    return false
+    return { ok: false }
   }
 }
 
@@ -94,14 +105,14 @@ async function checkStorage(): Promise<StorageHealth> {
 }
 
 export async function GET() {
-  const [databaseOk, storage, realtimeOk, streamOk] = await Promise.all([
+  const [databaseOk, storage, realtime, stream] = await Promise.all([
     checkDatabase(),
     checkStorage(),
     checkService(REALTIME_HEALTH),
     checkService(STREAM_HEALTH),
   ])
 
-  const status = !databaseOk ? "unhealthy" : !storage.ok || !realtimeOk || !streamOk ? "degraded" : "ok"
+  const status = !databaseOk ? "unhealthy" : !storage.ok || !realtime.ok || !stream.ok ? "degraded" : "ok"
   const httpStatus = status === "unhealthy" ? 503 : 200
 
   return NextResponse.json(
@@ -109,8 +120,21 @@ export async function GET() {
       status,
       database: { ok: databaseOk },
       storage,
-      realtime: { ok: realtimeOk },
-      stream: { ok: streamOk },
+      realtime: {
+        ok: realtime.ok,
+        socketPort: realtime.detail?.socketPort ?? null,
+        screensOnline: realtime.detail?.screensOnline ?? null,
+        uptimeSec: realtime.detail?.uptimeSec ?? null,
+      },
+      stream: {
+        ok: stream.ok,
+        // El servicio solo responde 200 si el listener RTMP está vivo; el flag
+        // FLV distingue "OBS puede publicar" de "las TVs pueden reproducir".
+        rtmpListening: stream.detail?.rtmpListening ?? null,
+        httpFlvListening: stream.detail?.httpFlvListening ?? null,
+        live: stream.detail?.live ?? null,
+        uptimeSec: stream.detail?.uptimeSec ?? null,
+      },
       ts: Date.now(),
     },
     { status: httpStatus, headers: { "Cache-Control": "no-store" } }

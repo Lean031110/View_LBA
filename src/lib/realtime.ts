@@ -3,8 +3,7 @@
  * Los cambios de contenido se propagan a las pantallas TV en tiempo real.
  */
 import { getEnv } from "@/lib/env"
-
-const INTERNAL_URL = "http://127.0.0.1:3004/broadcast"
+import { realtimeInternalUrl } from "@/lib/internal-endpoints"
 
 function internalToken(): string {
   return getEnv().REALTIME_TOKEN
@@ -14,13 +13,14 @@ export async function broadcast(
   event: string,
   payload: Record<string, unknown> = {},
   target: "screens" | "admins" | "all" = "screens",
-  screenCode?: string
+  screenCode?: string,
+  screenCodes?: string[]
 ): Promise<void> {
   try {
-    await fetch(INTERNAL_URL, {
+    await fetch(realtimeInternalUrl("/broadcast"), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-internal-token": internalToken() },
-      body: JSON.stringify({ event, payload, target, screenCode }),
+      body: JSON.stringify({ event, payload, target, screenCode, screenCodes }),
       signal: AbortSignal.timeout(3000),
     })
   } catch {
@@ -35,6 +35,15 @@ export function notifyContentUpdate(section: string) {
 }
 
 /**
+ * Notifica SOLO a las pantallas indicadas (por código). El conjunto lo calcula
+ * el servidor desde la DB (canal/grupo/pantalla) — nunca el cliente.
+ */
+export function notifyScreensUpdate(screenCodes: string[], section: string) {
+  if (screenCodes.length === 0) return Promise.resolve()
+  return broadcast("content:update", { section, ts: Date.now() }, "screens", undefined, screenCodes)
+}
+
+/**
  * FASE 32: emite un evento SOLO al room de pairing `pair:<pairCode>` (la TV
  * no emparejada que mostró ese código en pantalla está esperando ahí).
  * Devuelve el número de clientes del room → 0 = nadie esperaba ese código.
@@ -46,7 +55,7 @@ async function emitToPairingRoomOnce(
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; clients: number }> {
   try {
-    const res = await fetch(INTERNAL_URL, {
+    const res = await fetch(realtimeInternalUrl("/broadcast"), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-internal-token": internalToken() },
       body: JSON.stringify({ event, payload, room: `pair:${pairCode}` }),

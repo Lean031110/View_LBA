@@ -8,6 +8,7 @@
  *   defaults portables que NO desaparecen al redeployar la app (F11).
  */
 import { stat, readdir } from "fs/promises"
+import type { Dirent } from "fs"
 import { join, resolve } from "path"
 import { getEnv } from "@/lib/env"
 
@@ -89,17 +90,29 @@ export function mediaQuotaMB(): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 2048
 }
 
-/** Suma el tamaño de todos los archivos de un directorio (bytes). Errores → 0. */
-export async function dirSizeBytes(dir: string): Promise<number> {
-  let total = 0
-  let entries: string[]
+/**
+ * Suma el tamaño de todos los archivos de un directorio y sus subdirectorios
+ * (bytes). Los enlaces simbólicos NO se siguen: no cuentan para la cuota y no
+ * pueden provocar bucles ni leer fuera del directorio de medios.
+ */
+export async function dirSizeBytes(dir: string, depth = 0): Promise<number> {
+  if (depth > 16) return 0
+  let entries: Dirent[]
   try {
-    entries = await readdir(dir)
+    entries = await readdir(dir, { withFileTypes: true })
   } catch {
     return 0
   }
-  for (const name of entries) {
-    const info = await stat(join(dir, name)).catch(() => null)
+  let total = 0
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      total += await dirSizeBytes(full, depth + 1)
+      continue
+    }
+    if (!entry.isFile()) continue
+    const info = await stat(full).catch(() => null)
     if (info?.isFile()) total += info.size
   }
   return total

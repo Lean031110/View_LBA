@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { streamControlUrl } from "@/lib/internal-endpoints"
 
 export const dynamic = "force-dynamic"
 
@@ -21,7 +22,7 @@ interface StreamServiceStatus {
 
 async function fetchStreamService(): Promise<StreamServiceStatus | null> {
   try {
-    const res = await fetch("http://127.0.0.1:8100/status", {
+    const res = await fetch(streamControlUrl("/status"), {
       cache: "no-store",
       signal: AbortSignal.timeout(1500),
     })

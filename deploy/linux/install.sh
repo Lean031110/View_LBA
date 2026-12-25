@@ -150,7 +150,7 @@ PORT_FROM_ENV="$(grep -E '^PORT=' "$ENV_FILE" | head -1 | cut -d= -f2 || true)"
 APP_PORT="${PORT_FROM_ENV:-3000}"
 say "Esperando health real (http://127.0.0.1:$APP_PORT/api/health)…"
 ok=""
-for i in $(seq 1 60); do
+for _ in $(seq 1 60); do
   if curl -sf "http://127.0.0.1:$APP_PORT/api/health" >/dev/null 2>&1; then ok=1; break; fi
   sleep 2
 done

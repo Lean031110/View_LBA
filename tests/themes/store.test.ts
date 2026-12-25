@@ -36,9 +36,16 @@ beforeAll(async () => {
   db = new PrismaClient({ datasources: { db: { url: dbUrl } } })
   // Settings "main" (la app la crea en init/seed; aquí directamente)
   await db.settings.upsert({ where: { id: "main" }, update: {}, create: { id: "main" } })
+
+  // El singleton de la app puede quedar ligado a la OTRA DB (mismo proceso
+  // bun comparte módulos entre archivos) → inyectar NUESTRO cliente.
+  const storeMod = await import("@/lib/themes/store")
+  storeMod.__setThemeDbForTests(db)
 })
 
 afterAll(async () => {
+  const storeMod = await import("@/lib/themes/store")
+  storeMod.__setThemeDbForTests(null)
   await db?.$disconnect().catch(() => {})
   if (tmpDir) rmSync(tmpDir, { recursive: true, force: true })
 })
